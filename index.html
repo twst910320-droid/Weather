@@ -1,0 +1,666 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="天氣摘要" />
+  <link rel="manifest" href="./manifest.json" />
+  <title>今日天氣新聞 AI 摘要</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --card-border: #334155;
+      --accent: #38bdf8;
+      --accent-dark: #0284c7;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --warn: #fbbf24;
+      --danger: #f87171;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      margin: 0;
+      padding: env(safe-area-inset-top) 16px calc(24px + env(safe-area-inset-bottom)) 16px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", sans-serif;
+      line-height: 1.6;
+    }
+
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 14px 0 10px 0;
+    }
+
+    .title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+    }
+
+    .ver {
+      font-size: 11px;
+      color: var(--accent);
+      background: rgba(56, 189, 248, 0.14);
+      padding: 2px 7px;
+      border-radius: 999px;
+    }
+
+    .icon-btn {
+      background: var(--card);
+      border: 1px solid var(--card-border);
+      color: var(--text);
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      font-size: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+
+    .controls {
+      display: flex;
+      gap: 10px;
+      margin: 8px 0 14px 0;
+    }
+
+    .seg {
+      display: flex;
+      background: var(--card);
+      border: 1px solid var(--card-border);
+      border-radius: 12px;
+      padding: 3px;
+      flex: 1;
+    }
+
+    .seg button {
+      flex: 1;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      padding: 9px 6px;
+      border-radius: 9px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .seg button.active {
+      background: var(--accent-dark);
+      color: #fff;
+    }
+
+    .refresh-btn {
+      background: var(--accent);
+      color: #082f49;
+      border: none;
+      border-radius: 12px;
+      padding: 0 18px;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .refresh-btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .status-bar {
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--card-border);
+      border-radius: 16px;
+      padding: 16px;
+      margin-bottom: 14px;
+    }
+
+    .headline-card {
+      background: linear-gradient(135deg, #0c4a6e 0%, #1e293b 100%);
+      border-color: #0284c7;
+    }
+
+    .section-label {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--accent);
+      letter-spacing: 1px;
+      margin-bottom: 8px;
+    }
+
+    .headline-text {
+      font-size: 18px;
+      font-weight: 700;
+      line-height: 1.5;
+      color: #fff;
+    }
+
+    .bullet-list {
+      margin: 0;
+      padding-left: 18px;
+    }
+
+    .bullet-list li {
+      margin-bottom: 8px;
+      font-size: 15px;
+    }
+
+    .bullet-list li:last-child {
+      margin-bottom: 0;
+    }
+
+    .plain-text {
+      font-size: 15px;
+      white-space: pre-line;
+      color: var(--text);
+    }
+
+    .news-item {
+      display: block;
+      text-decoration: none;
+      color: inherit;
+      padding: 11px 0;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.15);
+    }
+
+    .news-item:last-child {
+      border-bottom: none;
+      padding-bottom: 0;
+    }
+
+    .news-meta {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      font-size: 12px;
+      margin-bottom: 4px;
+    }
+
+    .badge-time {
+      color: var(--warn);
+      font-weight: 600;
+    }
+
+    .badge-src {
+      color: var(--muted);
+      background: rgba(148, 163, 184, 0.14);
+      padding: 1px 7px;
+      border-radius: 6px;
+    }
+
+    .news-title {
+      font-size: 14px;
+      color: var(--text);
+      line-height: 1.45;
+    }
+
+    .empty-box {
+      text-align: center;
+      padding: 36px 20px;
+      color: var(--muted);
+      font-size: 15px;
+    }
+
+    .error-box {
+      background: rgba(248, 113, 113, 0.14);
+      border: 1px solid var(--danger);
+      color: #fecaca;
+      border-radius: 12px;
+      padding: 12px 14px;
+      font-size: 14px;
+      margin-bottom: 14px;
+    }
+
+    .modal-mask {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.7);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 99;
+    }
+
+    .modal-mask.show {
+      display: flex;
+    }
+
+    .modal {
+      width: 100%;
+      max-width: 420px;
+      background: var(--card);
+      border: 1px solid var(--card-border);
+      border-radius: 18px;
+      padding: 20px;
+    }
+
+    .modal h2 {
+      margin: 0 0 14px 0;
+      font-size: 18px;
+    }
+
+    .field {
+      margin-bottom: 14px;
+    }
+
+    .field label {
+      display: block;
+      font-size: 13px;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+
+    .field input, .field select {
+      width: 100%;
+      padding: 11px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--card-border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 14px;
+    }
+
+    .modal-actions {
+      display: flex;
+      gap: 10px;
+      margin-top: 18px;
+    }
+
+    .btn-secondary {
+      flex: 1;
+      padding: 11px;
+      border-radius: 10px;
+      border: 1px solid var(--card-border);
+      background: transparent;
+      color: var(--text);
+      font-size: 15px;
+      cursor: pointer;
+    }
+
+    .btn-primary {
+      flex: 1;
+      padding: 11px;
+      border-radius: 10px;
+      border: none;
+      background: var(--accent);
+      color: #082f49;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="title-wrap">
+      <h1>今日天氣新聞摘要</h1>
+      <span class="ver">v1.0</span>
+    </div>
+    <button class="icon-btn" id="openSettings" aria-label="設定">⚙️</button>
+  </div>
+
+  <div class="controls">
+    <div class="seg">
+      <button id="btn12h" class="active" onclick="setHours(12)">近 12 小時</button>
+      <button id="btn18h" onclick="setHours(18)">近 18 小時</button>
+    </div>
+    <button class="refresh-btn" id="refreshBtn" onclick="runUpdate()">立即更新</button>
+  </div>
+
+  <div class="status-bar">
+    <span id="statusText">尚未更新</span>
+    <span id="countText"></span>
+  </div>
+
+  <div id="errorBox" class="error-box" style="display:none;"></div>
+  <div id="contentArea">
+    <div class="card empty-box">
+      請先點右上角 ⚙️ 填入 Gemini API Key，<br />接著按「立即更新」即可產出最新天氣摘要。
+    </div>
+  </div>
+
+  <div class="modal-mask" id="settingsModal">
+    <div class="modal">
+      <h2>設定</h2>
+      <div class="field">
+        <label>Gemini API Key（僅存於本機，不會上傳）</label>
+        <input type="password" id="apiKeyInput" placeholder="貼上 AIzaSy... 開頭的金鑰" />
+      </div>
+      <div class="field">
+        <label>搜尋關鍵字（可加上縣市，例如：台中 天氣 氣象）</label>
+        <input type="text" id="keywordInput" placeholder="台灣 天氣 氣象" />
+      </div>
+      <div class="field">
+        <label>AI 模型</label>
+        <select id="modelSelect">
+          <option value="gemini-2.5-flash">gemini-2.5-flash（推薦，快速準確）</option>
+          <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite（最輕量省額度）</option>
+        </select>
+      </div>
+      <div class="modal-actions">
+        <button class="btn-secondary" onclick="closeSettings()">取消</button>
+        <button class="btn-primary" onclick="saveSettings()">儲存</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
+
+    let selectedHours = Number(localStorage.getItem('wx_hours') || 12);
+
+    function setHours(h) {
+      selectedHours = h;
+      localStorage.setItem('wx_hours', h);
+      document.getElementById('btn12h').classList.toggle('active', h === 12);
+      document.getElementById('btn18h').classList.toggle('active', h === 18);
+    }
+
+    function openSettings() {
+      document.getElementById('apiKeyInput').value = localStorage.getItem('wx_api_key') || '';
+      document.getElementById('keywordInput').value = localStorage.getItem('wx_keyword') || '台灣 天氣 氣象';
+      document.getElementById('modelSelect').value = localStorage.getItem('wx_model') || 'gemini-2.5-flash';
+      document.getElementById('settingsModal').classList.add('show');
+    }
+
+    function closeSettings() {
+      document.getElementById('settingsModal').classList.remove('show');
+    }
+
+    function saveSettings() {
+      const key = document.getElementById('apiKeyInput').value.trim();
+      const kw = document.getElementById('keywordInput').value.trim() || '台灣 天氣 氣象';
+      const model = document.getElementById('modelSelect').value;
+      localStorage.setItem('wx_api_key', key);
+      localStorage.setItem('wx_keyword', kw);
+      localStorage.setItem('wx_model', model);
+      closeSettings();
+      if (key) runUpdate();
+    }
+
+    document.getElementById('openSettings').addEventListener('click', openSettings);
+
+    function showError(msg) {
+      const box = document.getElementById('errorBox');
+      if (!msg) {
+        box.style.display = 'none';
+        return;
+      }
+      box.textContent = msg;
+      box.style.display = 'block';
+    }
+
+    function formatRelativeTime(msDiff) {
+      const mins = Math.max(1, Math.floor(msDiff / 60000));
+      if (mins < 60) return `${mins} 分鐘前`;
+      const hrs = Math.floor(mins / 60);
+      const remMins = mins % 60;
+      return remMins > 0 ? `${hrs} 小時 ${remMins} 分前` : `${hrs} 小時前`;
+    }
+
+    function parseNewsDate(str, isRss2Json) {
+      if (!str) return null;
+      if (isRss2Json && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(str)) {
+        return new Date(str.replace(' ', 'T') + 'Z');
+      }
+      const d = new Date(str);
+      return isNaN(d.getTime()) ? null : d;
+    }
+
+    function splitTitleSource(rawTitle, fallbackSource) {
+      const idx = rawTitle.lastIndexOf(' - ');
+      if (idx > 0) {
+        return {
+          title: rawTitle.slice(0, idx).trim(),
+          source: fallbackSource || rawTitle.slice(idx + 3).trim()
+        };
+      }
+      return { title: rawTitle.trim(), source: fallbackSource || '新聞媒體' };
+    }
+
+    async function fetchGoogleNews(keyword, hours) {
+      const rssUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(keyword + ' when:1d')}&hl=zh-TW&gl=TW&ceid=TW:zh-Hant`;
+      const now = Date.now();
+      const maxMs = hours * 3600 * 1000;
+      let items = [];
+
+      // 路線 1：透過 AllOrigins 抓原始 XML（最即時）
+      try {
+        const res = await fetch(`https://api.allorigins.win/get?url=${encodeURIComponent(rssUrl)}&_=${now}`);
+        if (res.ok) {
+          const data = await res.json();
+          if (data && data.contents) {
+            const xml = new DOMParser().parseFromString(data.contents, 'text/xml');
+            const nodes = Array.from(xml.querySelectorAll('item'));
+            items = nodes.map((n) => {
+              const rawTitle = n.querySelector('title')?.textContent || '';
+              const srcNode = n.querySelector('source')?.textContent || '';
+              const { title, source } = splitTitleSource(rawTitle, srcNode);
+              const pubDate = parseNewsDate(n.querySelector('pubDate')?.textContent, false);
+              const link = n.querySelector('link')?.textContent || '#';
+              return { title, source, pubDate, link };
+            });
+          }
+        }
+      } catch (e) {}
+
+      // 路線 2：備援 rss2json
+      if (items.length === 0) {
+        const res = await fetch(`https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(rssUrl)}`);
+        if (!res.ok) throw new Error('無法取得新聞資料，請稍後再試');
+        const data = await res.json();
+        if (data.status !== 'ok' || !data.items) throw new Error('新聞來源暫時無法讀取');
+        items = data.items.map((it) => {
+          const { title, source } = splitTitleSource(it.title || '', '');
+          const pubDate = parseNewsDate(it.pubDate, true);
+          return { title, source, pubDate, link: it.link || '#' };
+        });
+      }
+
+      // 過濾時間並嚴格由最新排到最舊
+      const filtered = items
+        .filter((it) => it.pubDate && (now - it.pubDate.getTime()) <= maxMs && (now - it.pubDate.getTime()) >= -600000)
+        .sort((a, b) => b.pubDate.getTime() - a.pubDate.getTime())
+        .slice(0, 18)
+        .map((it) => ({
+          title: it.title,
+          source: it.source,
+          link: it.link,
+          timestamp: it.pubDate.getTime(),
+          relTime: formatRelativeTime(now - it.pubDate.getTime())
+        }));
+
+      return filtered;
+    }
+
+    async function summarizeWithGemini(newsList, hours) {
+      const apiKey = localStorage.getItem('wx_api_key');
+      const model = localStorage.getItem('wx_model') || 'gemini-2.5-flash';
+      const nowStr = new Date().toLocaleString('zh-TW', { hour12: false });
+
+      const newsText = newsList
+        .map((n, i) => `${i + 1}. [${n.relTime}][${n.source}] ${n.title}`)
+        .join('\n');
+
+      const prompt = `現在時間是 ${nowStr}。你是一位台灣氣象新聞編輯，請根據以下過去 ${hours} 小時內各家媒體最新的天氣報導（已按距離現在由近到遠排序），整理出簡明扼要的今日天氣摘要。
+
+規則：
+1. 時間優先：若不同時間的報導在氣溫、降雨或變天時間上有差異，一律以距離現在最近的報導為主。
+2. 跨媒體去重：合併各家重複資訊，不要流水帳。
+3. 內容請使用乾淨純文字，不要包含任何星號或井字號等 Markdown 符號。
+4. 請嚴格回傳以下 JSON 格式：
+{
+  "headline": "一句話總結今日最新天氣狀況",
+  "highlights": ["重點1（氣溫與體感）", "重點2（降雨區域與機率）", "重點3（風勢或特別提醒）"],
+  "forecast": "未來幾日變天或溫差預警（2至3句）",
+  "differences": "中央氣象署與各氣象專家（如吳德榮、賈新興等）或不同媒體的重點補充與差異（若無明顯差異則簡短說明各家看法一致）"
+}
+
+最新新聞清單：
+${newsText}`;
+
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: {
+            temperature: 0.3,
+            responseMimeType: 'application/json'
+          }
+        })
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error?.message || 'Gemini API 呼叫失敗，請檢查 API Key');
+      }
+
+      const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
+      return JSON.parse(cleaned);
+    }
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+    }
+
+    function renderResult(payload) {
+      const { summary, news, updatedAt, hours } = payload;
+      document.getElementById('statusText').textContent = `更新時間：${updatedAt}（近 ${hours} 小時）`;
+      document.getElementById('countText').textContent = `共彙整 ${news.length} 則最新報導`;
+
+      const highlightsHtml = (summary.highlights || [])
+        .map((item) => `<li>${escapeHtml(item)}</li>`)
+        .join('');
+
+      const newsHtml = news
+        .map(
+          (n) => `
+          <a class="news-item" href="${escapeHtml(n.link)}" target="_blank" rel="noopener">
+            <div class="news-meta">
+              <span class="badge-time">${escapeHtml(n.relTime)}</span>
+              <span class="badge-src">${escapeHtml(n.source)}</span>
+            </div>
+            <div class="news-title">${escapeHtml(n.title)}</div>
+          </a>`
+        )
+        .join('');
+
+      document.getElementById('contentArea').innerHTML = `
+        <div class="card headline-card">
+          <div class="section-label">今日天氣一句話</div>
+          <div class="headline-text">${escapeHtml(summary.headline)}</div>
+        </div>
+
+        <div class="card">
+          <div class="section-label">最新重點整理</div>
+          <ul class="bullet-list">${highlightsHtml}</ul>
+        </div>
+
+        <div class="card">
+          <div class="section-label">未來變化預警</div>
+          <div class="plain-text">${escapeHtml(summary.forecast)}</div>
+        </div>
+
+        <div class="card">
+          <div class="section-label">各家報導與專家補充</div>
+          <div class="plain-text">${escapeHtml(summary.differences)}</div>
+        </div>
+
+        <div class="card">
+          <div class="section-label">採用之最新報導（由近到遠）</div>
+          ${newsHtml}
+        </div>
+      `;
+    }
+
+    async function runUpdate() {
+      const apiKey = localStorage.getItem('wx_api_key');
+      if (!apiKey) {
+        openSettings();
+        return;
+      }
+
+      const btn = document.getElementById('refreshBtn');
+      const status = document.getElementById('statusText');
+      const keyword = localStorage.getItem('wx_keyword') || '台灣 天氣 氣象';
+
+      showError('');
+      btn.disabled = true;
+      btn.textContent = '彙整中...';
+      status.textContent = '正在抓取各家最新天氣新聞...';
+
+      try {
+        const news = await fetchGoogleNews(keyword, selectedHours);
+        if (news.length === 0) {
+          throw new Error(`過去 ${selectedHours} 小時內找不到符合「${keyword}」的天氣新聞，可改選 18 小時或調整關鍵字。`);
+        }
+
+        status.textContent = `已抓到 ${news.length} 則最新報導，AI 摘要中...`;
+        const summary = await summarizeWithGemini(news, selectedHours);
+
+        const payload = {
+          summary,
+          news,
+          hours: selectedHours,
+          updatedAt: new Date().toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false })
+        };
+
+        localStorage.setItem('wx_last_cache', JSON.stringify(payload));
+        renderResult(payload);
+      } catch (err) {
+        showError(err.message || '發生未知錯誤');
+        status.textContent = '更新失敗';
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '立即更新';
+      }
+    }
+
+    // 啟動時先載入上次快取，秒開不白屏
+    setHours(selectedHours);
+    const savedCache = localStorage.getItem('wx_last_cache');
+    if (savedCache) {
+      try {
+        renderResult(JSON.parse(savedCache));
+      } catch (e) {}
+    }
+  </script>
+</body>
+</html>

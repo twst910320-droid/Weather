@@ -1,0 +1,10 @@
+{
+  "name": "今日天氣新聞 AI 摘要",
+  "short_name": "天氣摘要",
+  "description": "即時彙整近 12～18 小時各家最新天氣報導的 AI 摘要工具",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "orientation": "portrait"
+}
