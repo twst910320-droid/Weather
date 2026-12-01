@@ -22,7 +22,6 @@
       --muted: #94a3b8;
       --warn: #fbbf24;
       --danger: #f87171;
-      --speak: #22c55e;
       --speak-stop: #ef4444;
     }
 
@@ -185,7 +184,6 @@
       margin-top: 14px;
       width: 100%;
       padding: 12px 16px;
-      border: none;
       border-radius: 12px;
       background: rgba(56, 189, 248, 0.22);
       border: 1px solid rgba(56, 189, 248, 0.5);
@@ -198,6 +196,12 @@
       gap: 8px;
       cursor: pointer;
       transition: background 0.2s;
+    }
+
+    .speak-btn.loading {
+      background: rgba(251, 191, 36, 0.2);
+      border-color: var(--warn);
+      color: #fde68a;
     }
 
     .speak-btn.playing {
@@ -304,6 +308,8 @@
       border: 1px solid var(--card-border);
       border-radius: 18px;
       padding: 20px;
+      max-height: 90vh;
+      overflow-y: auto;
     }
 
     .modal h2 {
@@ -366,7 +372,7 @@
   <div class="header">
     <div class="title-wrap">
       <h1>今日天氣新聞摘要</h1>
-      <span class="ver">v1.2</span>
+      <span class="ver">v1.3</span>
     </div>
     <button class="icon-btn" id="openSettings" aria-label="設定">⚙️</button>
   </div>
@@ -403,18 +409,27 @@
         <input type="text" id="keywordInput" placeholder="台灣 天氣 氣象" />
       </div>
       <div class="field">
-        <label>AI 模型</label>
+        <label>AI 摘要模型</label>
         <select id="modelSelect">
           <option value="gemini-2.5-flash">gemini-2.5-flash（推薦，支援即時聯網）</option>
           <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite（最輕量省額度）</option>
         </select>
       </div>
       <div class="field">
-        <label>語音播報語速</label>
+        <label>AI 真人主播聲音</label>
+        <select id="voiceSelect">
+          <option value="Aoede">女主播（活潑親切 - Aoede）</option>
+          <option value="Kore">女主播（清晰知性 - Kore）</option>
+          <option value="Puck">男主播（陽光活潑 - Puck）</option>
+          <option value="Charon">男主播（沉穩專業 - Charon）</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>播報語速</label>
         <select id="rateSelect">
-          <option value="1.0">1.0x（標準）</option>
+          <option value="1.0">1.0x（標準自然）</option>
           <option value="1.1">1.1x（輕快推薦）</option>
-          <option value="1.25">1.25x（快速）</option>
+          <option value="1.2">1.2x（快速）</option>
         </select>
       </div>
       <div class="modal-actions">
@@ -431,8 +446,12 @@
 
     let selectedHours = Number(localStorage.getItem('wx_hours') || 12);
     let currentBroadcastText = '';
-    let isSpeaking = false;
-    let speakQueue = [];
+    let speakState = 'idle'; // idle | loading | playing
+    let audioCtx = null;
+    let currentSource = null;
+    let cachedAudioKey = '';
+    let cachedAudioBuffer = null;
+    let fallbackQueue = [];
 
     function setHours(h) {
       selectedHours = h;
@@ -445,7 +464,8 @@
       document.getElementById('apiKeyInput').value = localStorage.getItem('wx_api_key') || '';
       document.getElementById('keywordInput').value = localStorage.getItem('wx_keyword') || '台灣 天氣 氣象';
       document.getElementById('modelSelect').value = localStorage.getItem('wx_model') || 'gemini-2.5-flash';
-      document.getElementById('rateSelect').value = localStorage.getItem('wx_rate') || '1.1';
+      document.getElementById('voiceSelect').value = localStorage.getItem('wx_voice') || 'Aoede';
+      document.getElementById('rateSelect').value = localStorage.getItem('wx_rate') || '1.0';
       document.getElementById('settingsModal').classList.add('show');
     }
 
@@ -457,13 +477,21 @@
       const key = document.getElementById('apiKeyInput').value.trim();
       const kw = document.getElementById('keywordInput').value.trim() || '台灣 天氣 氣象';
       const model = document.getElementById('modelSelect').value;
+      const voice = document.getElementById('voiceSelect').value;
       const rate = document.getElementById('rateSelect').value;
+      const oldVoice = localStorage.getItem('wx_voice') || 'Aoede';
+
       localStorage.setItem('wx_api_key', key);
       localStorage.setItem('wx_keyword', kw);
       localStorage.setItem('wx_model', model);
+      localStorage.setItem('wx_voice', voice);
       localStorage.setItem('wx_rate', rate);
+
+      if (voice !== oldVoice) {
+        cachedAudioKey = '';
+        cachedAudioBuffer = null;
+      }
       closeSettings();
-      if (key) runUpdate();
     }
 
     document.getElementById('openSettings').addEventListener('click', openSettings);
@@ -478,67 +506,162 @@
       box.style.display = 'block';
     }
 
-    // 語音播報模組（針對 iPhone Safari 最佳化分段播報，避免長文斷訊）
+    // ===== Gemini AI 真人語音播報模組 =====
     function updateSpeakBtnUI() {
       const btn = document.getElementById('speakBtn');
       if (!btn) return;
-      if (isSpeaking) {
+      btn.classList.remove('loading', 'playing');
+      if (speakState === 'loading') {
+        btn.classList.add('loading');
+        btn.textContent = '⏳ AI 主播準備中（約 2～4 秒）...';
+      } else if (speakState === 'playing') {
         btn.classList.add('playing');
         btn.textContent = '⏹️ 停止播報';
       } else {
-        btn.classList.remove('playing');
-        btn.textContent = '🔊 語音播報今日天氣';
+        btn.textContent = '🎙️ AI 主播語音播報';
       }
     }
 
     function stopSpeaking() {
-      isSpeaking = false;
-      speakQueue = [];
+      speakState = 'idle';
+      fallbackQueue = [];
+      if (currentSource) {
+        try {
+          currentSource.onended = null;
+          currentSource.stop();
+        } catch (e) {}
+        currentSource = null;
+      }
       if ('speechSynthesis' in window) {
         window.speechSynthesis.cancel();
       }
       updateSpeakBtnUI();
     }
 
-    function getBestTwVoice() {
-      const voices = window.speechSynthesis.getVoices() || [];
-      return (
-        voices.find((v) => v.lang === 'zh-TW' && /meijia|siri|美佳/i.test(v.name)) ||
-        voices.find((v) => v.lang === 'zh-TW' || v.lang === 'zh_TW') ||
-        voices.find((v) => v.lang.startsWith('zh')) ||
-        null
-      );
-    }
-
-    function speakNextChunk() {
-      if (!isSpeaking || speakQueue.length === 0) {
-        isSpeaking = false;
-        updateSpeakBtnUI();
-        return;
+    function base64ToUint8Array(base64) {
+      const binary = atob(base64);
+      const len = binary.length;
+      const bytes = new Uint8Array(len);
+      for (let i = 0; i < len; i++) {
+        bytes[i] = binary.charCodeAt(i);
       }
-      const text = speakQueue.shift();
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = 'zh-TW';
-      utter.rate = Number(localStorage.getItem('wx_rate') || 1.1);
-      utter.pitch = 1.06;
-      const voice = getBestTwVoice();
-      if (voice) utter.voice = voice;
-
-      utter.onend = () => {
-        if (isSpeaking) speakNextChunk();
-      };
-      utter.onerror = () => {
-        stopSpeaking();
-      };
-      window.speechSynthesis.speak(utter);
+      return bytes;
     }
 
-    function toggleSpeak() {
+    function pcm16ToAudioBuffer(ctx, bytes, sampleRate) {
+      const numSamples = Math.floor(bytes.byteLength / 2);
+      const buffer = ctx.createBuffer(1, numSamples, sampleRate);
+      const channelData = buffer.getChannelData(0);
+      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      for (let i = 0; i < numSamples; i++) {
+        channelData[i] = view.getInt16(i * 2, true) / 32768;
+      }
+      return buffer;
+    }
+
+    function playAudioBuffer(buffer) {
+      if (!audioCtx || speakState === 'idle') return;
+      const source = audioCtx.createBufferSource();
+      source.buffer = buffer;
+      source.playbackRate.value = Number(localStorage.getItem('wx_rate') || 1.0);
+      source.connect(audioCtx.destination);
+      source.onended = () => {
+        if (currentSource === source) {
+          currentSource = null;
+          speakState = 'idle';
+          updateSpeakBtnUI();
+        }
+      };
+      currentSource = source;
+      speakState = 'playing';
+      updateSpeakBtnUI();
+      source.start(0);
+    }
+
+    async function fetchGeminiTTS(text, voiceName) {
+      const apiKey = localStorage.getItem('wx_api_key');
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [
+            {
+              parts: [
+                {
+                  text: `請用自然、活潑生動的台灣氣象主播語氣朗讀以下天氣播報稿：\n${text}`
+                }
+              ]
+            }
+          ],
+          generationConfig: {
+            responseModalities: ['AUDIO'],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: {
+                  voiceName: voiceName
+                }
+              }
+            }
+          }
+        })
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error?.message || 'AI 語音生成失敗');
+      }
+
+      const part = data.candidates?.[0]?.content?.parts?.find((p) => p.inlineData && p.inlineData.data);
+      if (!part) throw new Error('AI 未回傳語音資料');
+
+      const mimeType = part.inlineData.mimeType || 'audio/L16;codec=pcm;rate=24000';
+      const bytes = base64ToUint8Array(part.inlineData.data);
+
+      if (mimeType.toLowerCase().includes('pcm') || mimeType.toLowerCase().includes('l16')) {
+        const rateMatch = mimeType.match(/rate=(\d+)/i);
+        const sampleRate = rateMatch ? Number(rateMatch[1]) : 24000;
+        return pcm16ToAudioBuffer(audioCtx, bytes, sampleRate);
+      } else {
+        return await audioCtx.decodeAudioData(bytes.buffer.slice(0));
+      }
+    }
+
+    // 備援：若 AI 語音暫時忙碌，自動退回系統語音
+    function speakNativeFallback(text) {
       if (!('speechSynthesis' in window)) {
-        showError('此瀏覽器不支援語音播報功能');
+        stopSpeaking();
         return;
       }
-      if (isSpeaking) {
+      window.speechSynthesis.cancel();
+      fallbackQueue = text
+        .replace(/\s+/g, ' ')
+        .split(/(?<=[。！？!?])/)
+        .map((s) => s.trim())
+        .filter((s) => s.length > 0);
+      if (fallbackQueue.length === 0) {
+        stopSpeaking();
+        return;
+      }
+      speakState = 'playing';
+      updateSpeakBtnUI();
+      const next = () => {
+        if (speakState !== 'playing' || fallbackQueue.length === 0) {
+          stopSpeaking();
+          return;
+        }
+        const utter = new SpeechSynthesisUtterance(fallbackQueue.shift());
+        utter.lang = 'zh-TW';
+        utter.rate = Number(localStorage.getItem('wx_rate') || 1.0);
+        utter.onend = next;
+        utter.onerror = stopSpeaking;
+        window.speechSynthesis.speak(utter);
+      };
+      next();
+    }
+
+    async function toggleSpeak() {
+      if (speakState === 'playing' || speakState === 'loading') {
         stopSpeaking();
         return;
       }
@@ -546,28 +669,47 @@
         showError('目前沒有可播報的天氣內容，請先按立即更新');
         return;
       }
+      const apiKey = localStorage.getItem('wx_api_key');
+      if (!apiKey) {
+        openSettings();
+        return;
+      }
 
-      window.speechSynthesis.cancel();
-      // 依標點符號切分成自然句段，確保 iOS 不會唸到一半中斷
-      const chunks = currentBroadcastText
-        .replace(/\s+/g, ' ')
-        .split(/(?<=[。！？!?])/)
-        .map((s) => s.trim())
-        .filter((s) => s.length > 0);
+      // 必須在點擊當下同步解鎖 iOS AudioContext
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!audioCtx) audioCtx = new AudioCtx();
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+      }
 
-      if (chunks.length === 0) return;
-      speakQueue = chunks;
-      isSpeaking = true;
+      showError('');
+      const voiceName = localStorage.getItem('wx_voice') || 'Aoede';
+      const cacheKey = `${voiceName}::${currentBroadcastText}`;
+
+      // 已經生成過就直接秒播，不重複扣額度
+      if (cachedAudioKey === cacheKey && cachedAudioBuffer) {
+        speakState = 'playing';
+        playAudioBuffer(cachedAudioBuffer);
+        return;
+      }
+
+      speakState = 'loading';
       updateSpeakBtnUI();
-      speakNextChunk();
+
+      try {
+        const buffer = await fetchGeminiTTS(currentBroadcastText, voiceName);
+        if (speakState !== 'loading') return; // 使用者中途按停止
+        cachedAudioKey = cacheKey;
+        cachedAudioBuffer = buffer;
+        playAudioBuffer(buffer);
+      } catch (err) {
+        if (speakState !== 'loading') return;
+        showError('AI 語音暫時忙碌，已自動切換系統語音播報（' + (err.message || '連線異常') + '）');
+        speakNativeFallback(currentBroadcastText);
+      }
     }
 
-    if ('speechSynthesis' in window) {
-      window.speechSynthesis.onvoiceschanged = () => {
-        window.speechSynthesis.getVoices();
-      };
-    }
-
+    // ===== 新聞抓取與 AI 摘要模組 =====
     function extractJsonObject(rawText) {
       const cleaned = rawText.replace(/```json/gi, '').replace(/```/g, '').trim();
       const first = cleaned.indexOf('{');
@@ -578,7 +720,6 @@
       throw new Error('JSON 格式解析失敗');
     }
 
-    // 引擎一（主引擎）：直接使用 Gemini 內建 Google Search 即時聯網搜尋
     async function fetchAndSummarizeWithSearch(keyword, hours) {
       const apiKey = localStorage.getItem('wx_api_key');
       const model = localStorage.getItem('wx_model') || 'gemini-2.5-flash';
@@ -598,7 +739,7 @@
   "highlights": ["重點1（氣溫與早晚溫差）", "重點2（降雨區域與機率）", "重點3（風勢、空氣或特別提醒）"],
   "forecast": "未來幾日變天或冷暖變化預警（2至3句）",
   "differences": "中央氣象署與各氣象專家（如吳德榮、賈新興等）或各家媒體的重點補充與差異",
-  "broadcast": "把上述所有重點與未來變化，完整改寫成一篇約 180 到 260 字、活潑生動又自然口語的台灣氣象主播播報稿。開頭可以親切打招呼，語氣像電台或新聞氣象主播在跟聽眾聊天提醒穿衣帶傘，文章流暢連貫，不要條列、不要括號備註、不要任何 emoji 或特殊符號，方便直接朗讀。"
+  "broadcast": "把上述所有重點與未來變化，完整改寫成一篇約 180 到 240 字、活潑生動又自然口語的台灣氣象主播播報稿。開頭親切打招呼，語氣像電台或新聞氣象主播在跟聽眾聊天提醒穿衣帶傘，文章流暢連貫，不要條列、不要括號備註、不要任何 emoji 或特殊符號，方便直接朗讀。"
 }`;
 
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
@@ -608,9 +749,7 @@
         body: JSON.stringify({
           contents: [{ parts: [{ text: prompt }] }],
           tools: [{ google_search: {} }],
-          generationConfig: {
-            temperature: 0.3
-          }
+          generationConfig: { temperature: 0.3 }
         })
       });
 
@@ -660,7 +799,6 @@
       return { summary, news, mode: '即時聯網搜尋' };
     }
 
-    // 引擎二（備援）：多節點 RSS 代理 + Gemini 摘要
     function formatRelativeTime(msDiff) {
       const mins = Math.max(1, Math.floor(msDiff / 60000));
       if (mins < 60) return `${mins} 分鐘前`;
@@ -743,7 +881,7 @@
   "highlights": ["重點1", "重點2", "重點3"],
   "forecast": "未來幾日變化預警",
   "differences": "各家報導與專家補充",
-  "broadcast": "把上述重點整合成一篇約 180 到 260 字、活潑生動口語化的台灣氣象主播播報稿，不要條列、不要括號與 emoji，方便直接朗讀。"
+  "broadcast": "把上述重點整合成一篇約 180 到 240 字、活潑生動口語化的台灣氣象主播播報稿，不要條列、不要括號與 emoji，方便直接朗讀。"
 }
 新聞清單：
 ${newsText}`;
@@ -812,7 +950,7 @@ ${newsText}`;
             <div class="wx-emoji">${escapeHtml(icon)}</div>
             <div class="headline-text">${escapeHtml(summary.headline)}</div>
           </div>
-          <button id="speakBtn" class="speak-btn" onclick="toggleSpeak()">🔊 語音播報今日天氣</button>
+          <button id="speakBtn" class="speak-btn" onclick="toggleSpeak()">🎙️ AI 主播語音播報</button>
         </div>
 
         <div class="card">
@@ -845,6 +983,9 @@ ${newsText}`;
       }
 
       stopSpeaking();
+      cachedAudioKey = '';
+      cachedAudioBuffer = null;
+
       const btn = document.getElementById('refreshBtn');
       const status = document.getElementById('statusText');
       const keyword = localStorage.getItem('wx_keyword') || '台灣 天氣 氣象';
