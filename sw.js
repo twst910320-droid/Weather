@@ -1,8 +1,10 @@
-const CACHE_NAME = 'weather-ai-v1.0';
+const CACHE_NAME = 'weather-ai-v1.1';
 const STATIC_ASSETS = [
   './',
   './index.html',
-  './manifest.json'
+  './manifest.json',
+  './icon-192.png',
+  './icon-512.png'
 ];
 
 self.addEventListener('install', (event) => {
@@ -23,9 +25,10 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const url = event.request.url;
-  // 外部新聞與 AI API 一律直接走網路，不快取
   if (
     url.includes('googleapis.com') ||
+    url.includes('corsproxy.io') ||
+    url.includes('codetabs.com') ||
     url.includes('allorigins.win') ||
     url.includes('rss2json.com')
   ) {

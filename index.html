@@ -6,6 +6,9 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="天氣摘要" />
+  <link rel="apple-touch-icon" sizes="192x192" href="./icon-192.png" />
+  <link rel="apple-touch-icon" sizes="512x512" href="./icon-512.png" />
+  <link rel="icon" type="image/png" href="./icon-192.png" />
   <link rel="manifest" href="./manifest.json" />
   <title>今日天氣新聞 AI 摘要</title>
   <style>
@@ -133,6 +136,7 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 8px;
     }
 
     .card {
@@ -148,6 +152,18 @@
       border-color: #0284c7;
     }
 
+    .headline-row {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .wx-emoji {
+      font-size: 42px;
+      line-height: 1;
+      flex-shrink: 0;
+    }
+
     .section-label {
       font-size: 12px;
       font-weight: 700;
@@ -157,7 +173,7 @@
     }
 
     .headline-text {
-      font-size: 18px;
+      font-size: 17px;
       font-weight: 700;
       line-height: 1.5;
       color: #fff;
@@ -323,7 +339,7 @@
   <div class="header">
     <div class="title-wrap">
       <h1>今日天氣新聞摘要</h1>
-      <span class="ver">v1.0</span>
+      <span class="ver">v1.1</span>
     </div>
     <button class="icon-btn" id="openSettings" aria-label="設定">⚙️</button>
   </div>
@@ -356,13 +372,13 @@
         <input type="password" id="apiKeyInput" placeholder="貼上 AIzaSy... 開頭的金鑰" />
       </div>
       <div class="field">
-        <label>搜尋關鍵字（可加上縣市，例如：台中 天氣 氣象）</label>
+        <label>搜尋關鍵字（可加上縣市，例如：台灣 台中 天氣 氣象）</label>
         <input type="text" id="keywordInput" placeholder="台灣 天氣 氣象" />
       </div>
       <div class="field">
         <label>AI 模型</label>
         <select id="modelSelect">
-          <option value="gemini-2.5-flash">gemini-2.5-flash（推薦，快速準確）</option>
+          <option value="gemini-2.5-flash">gemini-2.5-flash（推薦，支援即時聯網）</option>
           <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite（最輕量省額度）</option>
         </select>
       </div>
@@ -421,21 +437,106 @@
       box.style.display = 'block';
     }
 
+    function extractJsonObject(rawText) {
+      const cleaned = rawText.replace(/```json/gi, '').replace(/```/g, '').trim();
+      const first = cleaned.indexOf('{');
+      const last = cleaned.lastIndexOf('}');
+      if (first !== -1 && last !== -1 && last > first) {
+        return JSON.parse(cleaned.slice(first, last + 1));
+      }
+      throw new Error('JSON 格式解析失敗');
+    }
+
+    // 引擎一（主引擎）：直接使用 Gemini 內建 Google Search 即時聯網搜尋，不經過易失效的第三方免費代理
+    async function fetchAndSummarizeWithSearch(keyword, hours) {
+      const apiKey = localStorage.getItem('wx_api_key');
+      const model = localStorage.getItem('wx_model') || 'gemini-2.5-flash';
+      const nowStr = new Date().toLocaleString('zh-TW', { hour12: false });
+
+      const prompt = `現在時間是 ${nowStr}（台灣時間）。
+請使用 Google 搜尋查詢過去 ${hours} 小時內，台灣各家主流媒體（如中央社、聯合報、自由時報、ETtoday、TVBS、中時等）與中央氣象署關於「${keyword}」的最新天氣新聞報導。
+
+請嚴格遵守以下規則：
+1. 時間優先：只採用過去 ${hours} 小時內的最新報導，距離現在時間越近越好。若氣溫、降雨或變天時間有更新，一律以最新一篇為主。
+2. 跨媒體去重：將各家重複資訊整併，不要流水帳。
+3. 內容必須是乾淨純文字，絕對不要出現星號或井字號等 Markdown 符號。
+4. 請只回傳一個合法的 JSON 物件，不要加任何前言或結語，格式如下：
+{
+  "icon": "依今日主要天氣只選一個 emoji，例如 ☀️、⛅、☁️、🌧️、⛈️、🌬️",
+  "headline": "一句話總結今日最新天氣狀況",
+  "highlights": ["重點1（氣溫與早晚溫差）", "重點2（降雨區域與機率）", "重點3（風勢、空氣或特別提醒）"],
+  "forecast": "未來幾日變天或冷暖變化預警（2至3句）",
+  "differences": "中央氣象署與各氣象專家（如吳德榮、賈新興等）或各家媒體的重點補充與差異"
+}`;
+
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          tools: [{ google_search: {} }],
+          generationConfig: {
+            temperature: 0.2
+          }
+        })
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error?.message || 'Gemini 聯網搜尋呼叫失敗');
+      }
+
+      const candidate = data.candidates?.[0];
+      const parts = candidate?.content?.parts || [];
+      const rawText = parts.map((p) => p.text || '').join('
+').trim();
+      if (!rawText) throw new Error('AI 未回傳內容');
+
+      let summary;
+      try {
+        summary = extractJsonObject(rawText);
+      } catch (e) {
+        summary = {
+          icon: '⛅',
+          headline: '最新天氣新聞重點摘要',
+          highlights: rawText.split('
+').filter((line) => line.trim()).slice(0, 5),
+          forecast: '請參考上方重點整理。',
+          differences: '已整合最新搜尋結果。'
+        };
+      }
+
+      // 擷取 Google Search 實際參考的新聞來源連結
+      const chunks = candidate?.groundingMetadata?.groundingChunks || [];
+      const seen = new Set();
+      const news = [];
+      for (const ch of chunks) {
+        if (ch.web && ch.web.uri && !seen.has(ch.web.uri)) {
+          seen.add(ch.web.uri);
+          let host = '新聞來源';
+          try {
+            host = new URL(ch.web.uri).hostname.replace(/^www\./, '');
+          } catch (e) {}
+          news.push({
+            title: ch.web.title || host,
+            source: host,
+            link: ch.web.uri,
+            relTime: `近 ${hours} 小時`
+          });
+        }
+      }
+
+      return { summary, news, mode: '即時聯網搜尋' };
+    }
+
+    // 引擎二（備援）：多節點 RSS 代理 + Gemini 摘要
     function formatRelativeTime(msDiff) {
       const mins = Math.max(1, Math.floor(msDiff / 60000));
       if (mins < 60) return `${mins} 分鐘前`;
       const hrs = Math.floor(mins / 60);
       const remMins = mins % 60;
       return remMins > 0 ? `${hrs} 小時 ${remMins} 分前` : `${hrs} 小時前`;
-    }
-
-    function parseNewsDate(str, isRss2Json) {
-      if (!str) return null;
-      if (isRss2Json && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(str)) {
-        return new Date(str.replace(' ', 'T') + 'Z');
-      }
-      const d = new Date(str);
-      return isNaN(d.getTime()) ? null : d;
     }
 
     function splitTitleSource(rawTitle, fallbackSource) {
@@ -449,85 +550,71 @@
       return { title: rawTitle.trim(), source: fallbackSource || '新聞媒體' };
     }
 
-    async function fetchGoogleNews(keyword, hours) {
+    async function fetchGoogleNewsFallback(keyword, hours) {
       const rssUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(keyword + ' when:1d')}&hl=zh-TW&gl=TW&ceid=TW:zh-Hant`;
       const now = Date.now();
       const maxMs = hours * 3600 * 1000;
-      let items = [];
 
-      // 路線 1：透過 AllOrigins 抓原始 XML（最即時）
-      try {
-        const res = await fetch(`https://api.allorigins.win/get?url=${encodeURIComponent(rssUrl)}&_=${now}`);
-        if (res.ok) {
-          const data = await res.json();
-          if (data && data.contents) {
-            const xml = new DOMParser().parseFromString(data.contents, 'text/xml');
-            const nodes = Array.from(xml.querySelectorAll('item'));
-            items = nodes.map((n) => {
-              const rawTitle = n.querySelector('title')?.textContent || '';
-              const srcNode = n.querySelector('source')?.textContent || '';
-              const { title, source } = splitTitleSource(rawTitle, srcNode);
-              const pubDate = parseNewsDate(n.querySelector('pubDate')?.textContent, false);
-              const link = n.querySelector('link')?.textContent || '#';
-              return { title, source, pubDate, link };
-            });
+      const proxies = [
+        `https://corsproxy.io/?${encodeURIComponent(rssUrl)}`,
+        `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(rssUrl)}`,
+        `https://api.allorigins.win/raw?url=${encodeURIComponent(rssUrl)}`
+      ];
+
+      let xmlText = '';
+      for (const pUrl of proxies) {
+        try {
+          const res = await fetch(pUrl);
+          if (res.ok) {
+            const text = await res.text();
+            if (text && text.includes('<item>')) {
+              xmlText = text;
+              break;
+            }
           }
-        }
-      } catch (e) {}
-
-      // 路線 2：備援 rss2json
-      if (items.length === 0) {
-        const res = await fetch(`https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(rssUrl)}`);
-        if (!res.ok) throw new Error('無法取得新聞資料，請稍後再試');
-        const data = await res.json();
-        if (data.status !== 'ok' || !data.items) throw new Error('新聞來源暫時無法讀取');
-        items = data.items.map((it) => {
-          const { title, source } = splitTitleSource(it.title || '', '');
-          const pubDate = parseNewsDate(it.pubDate, true);
-          return { title, source, pubDate, link: it.link || '#' };
-        });
+        } catch (e) {}
       }
 
-      // 過濾時間並嚴格由最新排到最舊
-      const filtered = items
-        .filter((it) => it.pubDate && (now - it.pubDate.getTime()) <= maxMs && (now - it.pubDate.getTime()) >= -600000)
+      if (!xmlText) throw new Error('備援新聞節點暫時無回應');
+
+      const xml = new DOMParser().parseFromString(xmlText, 'text/xml');
+      const nodes = Array.from(xml.querySelectorAll('item'));
+      const items = nodes.map((n) => {
+        const rawTitle = n.querySelector('title')?.textContent || '';
+        const srcNode = n.querySelector('source')?.textContent || '';
+        const { title, source } = splitTitleSource(rawTitle, srcNode);
+        const pubDate = new Date(n.querySelector('pubDate')?.textContent || '');
+        const link = n.querySelector('link')?.textContent || '#';
+        return { title, source, pubDate, link };
+      });
+
+      return items
+        .filter((it) => !isNaN(it.pubDate.getTime()) && (now - it.pubDate.getTime()) <= maxMs && (now - it.pubDate.getTime()) >= -600000)
         .sort((a, b) => b.pubDate.getTime() - a.pubDate.getTime())
         .slice(0, 18)
         .map((it) => ({
           title: it.title,
           source: it.source,
           link: it.link,
-          timestamp: it.pubDate.getTime(),
           relTime: formatRelativeTime(now - it.pubDate.getTime())
         }));
-
-      return filtered;
     }
 
-    async function summarizeWithGemini(newsList, hours) {
+    async function summarizeRssWithGemini(newsList, hours) {
       const apiKey = localStorage.getItem('wx_api_key');
       const model = localStorage.getItem('wx_model') || 'gemini-2.5-flash';
       const nowStr = new Date().toLocaleString('zh-TW', { hour12: false });
+      const newsText = newsList.map((n, i) => `${i + 1}. [${n.relTime}][${n.source}] ${n.title}`).join('\n');
 
-      const newsText = newsList
-        .map((n, i) => `${i + 1}. [${n.relTime}][${n.source}] ${n.title}`)
-        .join('\n');
-
-      const prompt = `現在時間是 ${nowStr}。你是一位台灣氣象新聞編輯，請根據以下過去 ${hours} 小時內各家媒體最新的天氣報導（已按距離現在由近到遠排序），整理出簡明扼要的今日天氣摘要。
-
-規則：
-1. 時間優先：若不同時間的報導在氣溫、降雨或變天時間上有差異，一律以距離現在最近的報導為主。
-2. 跨媒體去重：合併各家重複資訊，不要流水帳。
-3. 內容請使用乾淨純文字，不要包含任何星號或井字號等 Markdown 符號。
-4. 請嚴格回傳以下 JSON 格式：
+      const prompt = `現在時間是 ${nowStr}。請根據以下過去 ${hours} 小時內各家最新天氣新聞（由近到遠排序），整理今日天氣摘要。請使用乾淨純文字不要有 Markdown 符號，並回傳 JSON：
 {
-  "headline": "一句話總結今日最新天氣狀況",
-  "highlights": ["重點1（氣溫與體感）", "重點2（降雨區域與機率）", "重點3（風勢或特別提醒）"],
-  "forecast": "未來幾日變天或溫差預警（2至3句）",
-  "differences": "中央氣象署與各氣象專家（如吳德榮、賈新興等）或不同媒體的重點補充與差異（若無明顯差異則簡短說明各家看法一致）"
+  "icon": "依天氣選一個 emoji（☀️、⛅、☁️、🌧️、⛈️、🌬️）",
+  "headline": "一句話總結今日最新天氣",
+  "highlights": ["重點1", "重點2", "重點3"],
+  "forecast": "未來幾日變化預警",
+  "differences": "各家報導與專家補充"
 }
-
-最新新聞清單：
+新聞清單：
 ${newsText}`;
 
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
@@ -536,21 +623,12 @@ ${newsText}`;
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: {
-            temperature: 0.3,
-            responseMimeType: 'application/json'
-          }
+          generationConfig: { temperature: 0.3, responseMimeType: 'application/json' }
         })
       });
-
       const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error?.message || 'Gemini API 呼叫失敗，請檢查 API Key');
-      }
-
-      const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
-      const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
-      return JSON.parse(cleaned);
+      if (!res.ok) throw new Error(data.error?.message || 'Gemini API 呼叫失敗');
+      return extractJsonObject(data.candidates?.[0]?.content?.parts?.[0]?.text || '');
     }
 
     function escapeHtml(str) {
@@ -561,31 +639,33 @@ ${newsText}`;
     }
 
     function renderResult(payload) {
-      const { summary, news, updatedAt, hours } = payload;
-      document.getElementById('statusText').textContent = `更新時間：${updatedAt}（近 ${hours} 小時）`;
-      document.getElementById('countText').textContent = `共彙整 ${news.length} 則最新報導`;
+      const { summary, news, updatedAt, hours, mode } = payload;
+      document.getElementById('statusText').textContent = `更新：${updatedAt}（近 ${hours} 小時）`;
+      document.getElementById('countText').textContent = news.length > 0 ? `${mode || '摘要'}・${news.length} 則來源` : (mode || '即時摘要');
 
+      const icon = summary.icon || '⛅';
       const highlightsHtml = (summary.highlights || [])
         .map((item) => `<li>${escapeHtml(item)}</li>`)
         .join('');
 
-      const newsHtml = news
-        .map(
-          (n) => `
+      const newsHtml = news.length > 0
+        ? news.map((n) => `
           <a class="news-item" href="${escapeHtml(n.link)}" target="_blank" rel="noopener">
             <div class="news-meta">
               <span class="badge-time">${escapeHtml(n.relTime)}</span>
               <span class="badge-src">${escapeHtml(n.source)}</span>
             </div>
             <div class="news-title">${escapeHtml(n.title)}</div>
-          </a>`
-        )
-        .join('');
+          </a>`).join('')
+        : '<div class="plain-text" style="color:var(--muted);font-size:13px;">本次由 AI 即時聯網彙整最新氣象資訊。</div>';
 
       document.getElementById('contentArea').innerHTML = `
         <div class="card headline-card">
           <div class="section-label">今日天氣一句話</div>
-          <div class="headline-text">${escapeHtml(summary.headline)}</div>
+          <div class="headline-row">
+            <div class="wx-emoji">${escapeHtml(icon)}</div>
+            <div class="headline-text">${escapeHtml(summary.headline)}</div>
+          </div>
         </div>
 
         <div class="card">
@@ -604,7 +684,7 @@ ${newsText}`;
         </div>
 
         <div class="card">
-          <div class="section-label">採用之最新報導（由近到遠）</div>
+          <div class="section-label">參考新聞來源</div>
           ${newsHtml}
         </div>
       `;
@@ -624,20 +704,24 @@ ${newsText}`;
       showError('');
       btn.disabled = true;
       btn.textContent = '彙整中...';
-      status.textContent = '正在抓取各家最新天氣新聞...';
+      status.textContent = 'AI 正在即時搜尋最新各家天氣新聞...';
 
       try {
-        const news = await fetchGoogleNews(keyword, selectedHours);
-        if (news.length === 0) {
-          throw new Error(`過去 ${selectedHours} 小時內找不到符合「${keyword}」的天氣新聞，可改選 18 小時或調整關鍵字。`);
+        let result;
+        try {
+          result = await fetchAndSummarizeWithSearch(keyword, selectedHours);
+        } catch (primaryErr) {
+          status.textContent = '切換備援路線抓取新聞中...';
+          const rssNews = await fetchGoogleNewsFallback(keyword, selectedHours);
+          if (rssNews.length === 0) throw primaryErr;
+          const summary = await summarizeRssWithGemini(rssNews, selectedHours);
+          result = { summary, news: rssNews, mode: 'RSS 備援' };
         }
 
-        status.textContent = `已抓到 ${news.length} 則最新報導，AI 摘要中...`;
-        const summary = await summarizeWithGemini(news, selectedHours);
-
         const payload = {
-          summary,
-          news,
+          summary: result.summary,
+          news: result.news,
+          mode: result.mode,
           hours: selectedHours,
           updatedAt: new Date().toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false })
         };
@@ -645,7 +729,7 @@ ${newsText}`;
         localStorage.setItem('wx_last_cache', JSON.stringify(payload));
         renderResult(payload);
       } catch (err) {
-        showError(err.message || '發生未知錯誤');
+        showError('更新失敗：' + (err.message || '請檢查網路連線與 Gemini API Key 是否正確'));
         status.textContent = '更新失敗';
       } finally {
         btn.disabled = false;
@@ -653,7 +737,6 @@ ${newsText}`;
       }
     }
 
-    // 啟動時先載入上次快取，秒開不白屏
     setHours(selectedHours);
     const savedCache = localStorage.getItem('wx_last_cache');
     if (savedCache) {
