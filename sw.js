@@ -1,4 +1,4 @@
-const CACHE_NAME = 'weather-ai-v1.4';
+const CACHE_NAME = 'weather-ai-v2.0';
 const STATIC_ASSETS = [
   './',
   './index.html',

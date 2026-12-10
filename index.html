@@ -5,12 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="天氣摘要" />
+  <meta name="apple-mobile-web-app-title" content="新聞摘要" />
   <link rel="apple-touch-icon" sizes="192x192" href="./icon-192.png" />
   <link rel="apple-touch-icon" sizes="512x512" href="./icon-512.png" />
   <link rel="icon" type="image/png" href="./icon-192.png" />
   <link rel="manifest" href="./manifest.json" />
-  <title>今日天氣新聞 AI 摘要</title>
+  <title>今日 AI 新聞摘要</title>
   <style>
     :root {
       --bg: #0f172a;
@@ -44,7 +44,7 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
-      padding: 14px 0 10px 0;
+      padding: 14px 0 8px 0;
     }
 
     .title-wrap {
@@ -82,10 +82,46 @@
       cursor: pointer;
     }
 
+    /* 分類標籤列 */
+    .tabs-bar {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding: 4px 0 10px 0;
+      margin: 0 -16px;
+      padding-left: 16px;
+      padding-right: 16px;
+      scrollbar-width: none;
+      -webkit-overflow-scrolling: touch;
+    }
+    .tabs-bar::-webkit-scrollbar {
+      display: none;
+    }
+
+    .tab-pill {
+      flex: 0 0 auto;
+      background: var(--card);
+      border: 1px solid var(--card-border);
+      color: var(--muted);
+      padding: 7px 14px;
+      border-radius: 999px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s;
+      white-space: nowrap;
+    }
+
+    .tab-pill.active {
+      background: var(--accent-dark);
+      border-color: var(--accent);
+      color: #fff;
+    }
+
     .controls {
       display: flex;
       gap: 10px;
-      margin: 8px 0 14px 0;
+      margin: 4px 0 12px 0;
     }
 
     .seg {
@@ -102,11 +138,12 @@
       border: none;
       background: transparent;
       color: var(--muted);
-      padding: 9px 6px;
+      padding: 9px 4px;
       border-radius: 9px;
-      font-size: 14px;
+      font-size: 13px;
       font-weight: 600;
       cursor: pointer;
+      white-space: nowrap;
     }
 
     .seg button.active {
@@ -119,8 +156,8 @@
       color: #082f49;
       border: none;
       border-radius: 12px;
-      padding: 0 18px;
-      font-size: 15px;
+      padding: 0 16px;
+      font-size: 14px;
       font-weight: 700;
       cursor: pointer;
       white-space: nowrap;
@@ -134,7 +171,7 @@
     .status-bar {
       font-size: 12px;
       color: var(--muted);
-      margin-bottom: 14px;
+      margin-bottom: 12px;
       display: flex;
       justify-content: space-between;
       align-items: center;
@@ -161,7 +198,7 @@
     }
 
     .wx-emoji {
-      font-size: 42px;
+      font-size: 40px;
       line-height: 1;
       flex-shrink: 0;
     }
@@ -378,17 +415,18 @@
 <body>
   <div class="header">
     <div class="title-wrap">
-      <h1>今日天氣新聞摘要</h1>
-      <span class="ver">v1.4</span>
+      <h1>今日 AI 新聞摘要</h1>
+      <span class="ver">v2.0</span>
     </div>
     <button class="icon-btn" id="openSettings" aria-label="設定">⚙️</button>
   </div>
 
+  <!-- 分類標籤 -->
+  <div class="tabs-bar" id="tabsBar"></div>
+
+  <!-- 時間/範圍切換 + 更新按鈕 -->
   <div class="controls">
-    <div class="seg">
-      <button id="btn12h" class="active" onclick="setHours(12)">近 12 小時</button>
-      <button id="btn18h" onclick="setHours(18)">近 18 小時</button>
-    </div>
+    <div class="seg" id="scopeSeg"></div>
     <button class="refresh-btn" id="refreshBtn" onclick="runUpdate()">立即更新</button>
   </div>
 
@@ -398,11 +436,7 @@
   </div>
 
   <div id="errorBox" class="error-box" style="display:none;"></div>
-  <div id="contentArea">
-    <div class="card empty-box">
-      請先點右上角 ⚙️ 填入 Gemini API Key，<br />接著按「立即更新」即可產出最新天氣摘要。
-    </div>
-  </div>
+  <div id="contentArea"></div>
 
   <audio id="wxAudio" playsinline preload="auto" style="display:none;"></audio>
 
@@ -414,8 +448,8 @@
         <input type="password" id="apiKeyInput" placeholder="貼上 AIzaSy... 開頭的金鑰" />
       </div>
       <div class="field">
-        <label>搜尋關鍵字（可加上縣市，例如：台灣 台中 天氣 氣象）</label>
-        <input type="text" id="keywordInput" placeholder="台灣 天氣 氣象" />
+        <label>天氣預設地區（選填，例如：台中、台北，留空為全台）</label>
+        <input type="text" id="regionInput" placeholder="全台（留空即可）" />
       </div>
       <div class="field">
         <label>AI 摘要模型</label>
@@ -453,13 +487,125 @@
       navigator.serviceWorker.register('./sw.js').catch(() => {});
     }
 
-    let selectedHours = Number(localStorage.getItem('wx_hours') || 12);
+    // ===== 分類設定 =====
+    const CATEGORIES = [
+      {
+        id: 'weather',
+        label: '🌤️ 天氣',
+        role: '台灣氣象新聞主播',
+        defaultIcon: '⛅',
+        keyword: '台灣 天氣 氣象',
+        scopes: [
+          { id: '12h', label: '近 12h', hours: 12, desc: '過去 12 小時內今日最新天氣' },
+          { id: '18h', label: '近 18h', hours: 18, desc: '過去 18 小時內今日與明日天氣' },
+          { id: 'week', label: '一週預報', hours: 24, desc: '未來一週天氣趨勢、冷暖變化與降雨預報' }
+        ],
+        labels: {
+          headline: '今日天氣一句話',
+          highlights: '最新重點整理',
+          forecast: '未來變化預警',
+          differences: '各家報導與專家補充'
+        }
+      },
+      {
+        id: 'general',
+        label: '📰 綜合即時',
+        role: '台灣即時新聞主播',
+        defaultIcon: '📰',
+        keyword: '台灣 即時新聞 焦點 頭條',
+        scopes: [
+          { id: '12h', label: '近 12h', hours: 12, desc: '過去 12 小時內最新重大綜合新聞' },
+          { id: '18h', label: '近 18h', hours: 18, desc: '過去 18 小時內重要綜合新聞' },
+          { id: '24h', label: '近 24h', hours: 24, desc: '過去 24 小時內本日焦點頭條' }
+        ],
+        labels: {
+          headline: '今日頭條一句話',
+          highlights: '最新焦點整理',
+          forecast: '後續關注重點',
+          differences: '各方回應與補充'
+        }
+      },
+      {
+        id: 'finance',
+        label: '📈 財經',
+        role: '台灣財經股市主播',
+        defaultIcon: '📈',
+        keyword: '台灣 財經 台股 美股 經濟新聞',
+        scopes: [
+          { id: '12h', label: '近 12h', hours: 12, desc: '過去 12 小時內最新台股、美股與財經快訊' },
+          { id: '18h', label: '近 18h', hours: 18, desc: '過去 18 小時內重要財經與產業新聞' },
+          { id: '24h', label: '近 24h', hours: 24, desc: '過去 24 小時內市場趨勢與財經焦點' }
+        ],
+        labels: {
+          headline: '市場動態一句話',
+          highlights: '財經焦點整理',
+          forecast: '盤勢與後續觀察',
+          differences: '法人與分析師觀點'
+        }
+      },
+      {
+        id: 'sports',
+        label: '⚾ 運動',
+        role: '熱血體育新聞主播',
+        defaultIcon: '⚾',
+        keyword: '台灣 體育 棒球 NBA MLB 運動新聞',
+        scopes: [
+          { id: '12h', label: '近 12h', hours: 12, desc: '過去 12 小時內最新賽事戰報與體育快訊' },
+          { id: '18h', label: '近 18h', hours: 18, desc: '過去 18 小時內重要運動新聞與選手動態' },
+          { id: '24h', label: '近 24h', hours: 24, desc: '過去 24 小時內體壇焦點總整理' }
+        ],
+        labels: {
+          headline: '體壇焦點一句話',
+          highlights: '最新戰報與焦點',
+          forecast: '接下來賽程看點',
+          differences: '球評與球迷熱議'
+        }
+      },
+      {
+        id: 'entertainment',
+        label: '🎬 娛樂',
+        role: '活潑娛樂影劇主播',
+        defaultIcon: '🎬',
+        keyword: '台灣 娛樂 影劇 明星 韓劇 電影新聞',
+        scopes: [
+          { id: '12h', label: '近 12h', hours: 12, desc: '過去 12 小時內最新娛樂頭條與影劇快訊' },
+          { id: '18h', label: '近 18h', hours: 18, desc: '過去 18 小時內熱門影劇與藝人動態' },
+          { id: '24h', label: '近 24h', hours: 24, desc: '過去 24 小時內娛樂話題總整理' }
+        ],
+        labels: {
+          headline: '娛樂焦點一句話',
+          highlights: '最新熱門話題',
+          forecast: '近期作品與活動看點',
+          differences: '網友討論與各方補充'
+        }
+      },
+      {
+        id: 'tech',
+        label: '💻 科技',
+        role: '科技新知主播',
+        defaultIcon: '💻',
+        keyword: 'AI 科技 3C 手機 半導體 新聞',
+        scopes: [
+          { id: '12h', label: '近 12h', hours: 12, desc: '過去 12 小時內最新科技與 AI 快訊' },
+          { id: '18h', label: '近 18h', hours: 18, desc: '過去 18 小時內重要 3C 與科技動態' },
+          { id: '24h', label: '近 24h', hours: 24, desc: '過去 24 小時內科技產業焦點' }
+        ],
+        labels: {
+          headline: '科技焦點一句話',
+          highlights: '最新動態整理',
+          forecast: '趨勢與新品觀察',
+          differences: '業界評論與補充'
+        }
+      }
+    ];
+
+    let currentTabId = localStorage.getItem('wx_tab') || 'weather';
+    let selectedScopes = JSON.parse(localStorage.getItem('wx_scopes') || '{}');
     let currentBroadcastText = '';
     let speakState = 'idle'; // idle | loading | ready | playing
     let loadingTimer = null;
     let loadingSec = 0;
-    let cachedAudioKey = '';
-    let cachedAudioUrl = '';
+    const audioCacheMap = new Map(); // cacheKey -> blobUrl
     let fallbackQueue = [];
 
     const audioEl = document.getElementById('wxAudio');
@@ -476,16 +622,77 @@
       }
     });
 
-    function setHours(h) {
-      selectedHours = h;
-      localStorage.setItem('wx_hours', h);
-      document.getElementById('btn12h').classList.toggle('active', h === 12);
-      document.getElementById('btn18h').classList.toggle('active', h === 18);
+    function getCurrentCategory() {
+      return CATEGORIES.find((c) => c.id === currentTabId) || CATEGORIES[0];
+    }
+
+    function getCurrentScope() {
+      const cat = getCurrentCategory();
+      const savedId = selectedScopes[cat.id] || cat.scopes[0].id;
+      return cat.scopes.find((s) => s.id === savedId) || cat.scopes[0];
+    }
+
+    function renderTabs() {
+      const bar = document.getElementById('tabsBar');
+      bar.innerHTML = CATEGORIES.map(
+        (c) => `<button class="tab-pill ${c.id === currentTabId ? 'active' : ''}" onclick="selectTab('${c.id}')">${c.label}</button>`
+      ).join('');
+    }
+
+    function renderScopes() {
+      const cat = getCurrentCategory();
+      const activeScope = getCurrentScope();
+      const seg = document.getElementById('scopeSeg');
+      seg.innerHTML = cat.scopes
+        .map(
+          (s) => `<button class="${s.id === activeScope.id ? 'active' : ''}" onclick="selectScope('${s.id}')">${s.label}</button>`
+        )
+        .join('');
+    }
+
+    function selectTab(tabId) {
+      if (currentTabId === tabId) return;
+      stopSpeaking();
+      currentTabId = tabId;
+      localStorage.setItem('wx_tab', tabId);
+      showError('');
+      renderTabs();
+      renderScopes();
+      loadCurrentTabCache();
+    }
+
+    function selectScope(scopeId) {
+      const cat = getCurrentCategory();
+      selectedScopes[cat.id] = scopeId;
+      localStorage.setItem('wx_scopes', JSON.stringify(selectedScopes));
+      renderScopes();
+    }
+
+    function loadCurrentTabCache() {
+      const cat = getCurrentCategory();
+      const saved = localStorage.getItem(`wx_cache_${cat.id}`);
+      if (saved) {
+        try {
+          renderResult(JSON.parse(saved));
+          return;
+        } catch (e) {}
+      }
+      currentBroadcastText = '';
+      document.getElementById('statusText').textContent = '尚未更新';
+      document.getElementById('countText').textContent = '';
+      const hasKey = !!localStorage.getItem('wx_api_key');
+      document.getElementById('contentArea').innerHTML = `
+        <div class="card empty-box">
+          ${hasKey
+            ? `目前尚未抓取「${cat.label}」摘要，<br />點上方「立即更新」即可產出最新內容。`
+            : `請先點右上角 ⚙️ 填入 Gemini API Key，<br />接著按「立即更新」即可產出最新摘要。`}
+        </div>
+      `;
     }
 
     function openSettings() {
       document.getElementById('apiKeyInput').value = localStorage.getItem('wx_api_key') || '';
-      document.getElementById('keywordInput').value = localStorage.getItem('wx_keyword') || '台灣 天氣 氣象';
+      document.getElementById('regionInput').value = localStorage.getItem('wx_region') || '';
       document.getElementById('modelSelect').value = localStorage.getItem('wx_model') || 'gemini-2.5-flash';
       document.getElementById('voiceSelect').value = localStorage.getItem('wx_voice') || 'Aoede';
       document.getElementById('rateSelect').value = localStorage.getItem('wx_rate') || '1.0';
@@ -496,32 +703,32 @@
       document.getElementById('settingsModal').classList.remove('show');
     }
 
-    function clearAudioCache() {
-      if (cachedAudioUrl) {
-        URL.revokeObjectURL(cachedAudioUrl);
-        cachedAudioUrl = '';
+    function clearAllAudioCache() {
+      for (const url of audioCacheMap.values()) {
+        URL.revokeObjectURL(url);
       }
-      cachedAudioKey = '';
+      audioCacheMap.clear();
     }
 
     function saveSettings() {
       const key = document.getElementById('apiKeyInput').value.trim();
-      const kw = document.getElementById('keywordInput').value.trim() || '台灣 天氣 氣象';
+      const region = document.getElementById('regionInput').value.trim();
       const model = document.getElementById('modelSelect').value;
       const voice = document.getElementById('voiceSelect').value;
       const rate = document.getElementById('rateSelect').value;
       const oldVoice = localStorage.getItem('wx_voice') || 'Aoede';
 
       localStorage.setItem('wx_api_key', key);
-      localStorage.setItem('wx_keyword', kw);
+      localStorage.setItem('wx_region', region);
       localStorage.setItem('wx_model', model);
       localStorage.setItem('wx_voice', voice);
       localStorage.setItem('wx_rate', rate);
 
       if (voice !== oldVoice) {
-        clearAudioCache();
+        clearAllAudioCache();
       }
       closeSettings();
+      loadCurrentTabCache();
     }
 
     document.getElementById('openSettings').addEventListener('click', openSettings);
@@ -536,7 +743,7 @@
       box.style.display = 'block';
     }
 
-    // ===== Gemini AI 真人語音播報模組（原生 <audio> + WAV，無視 iPhone 靜音鍵） =====
+    // ===== Gemini AI 真人語音播報模組 =====
     function stopLoadingTimer() {
       if (loadingTimer) {
         clearInterval(loadingTimer);
@@ -619,7 +826,7 @@
       return new Blob([buffer], { type: 'audio/wav' });
     }
 
-    async function fetchGeminiTtsUrl(text, voiceName) {
+    async function fetchGeminiTtsUrl(text, voiceName, role) {
       const apiKey = localStorage.getItem('wx_api_key');
       const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${encodeURIComponent(apiKey)}`;
       const res = await fetch(url, {
@@ -630,7 +837,7 @@
             {
               parts: [
                 {
-                  text: `請用自然、活潑生動的台灣氣象主播語氣朗讀：\n${text}`
+                  text: `請用自然、活潑生動的${role}語氣朗讀：\n${text}`
                 }
               ]
             }
@@ -678,7 +885,6 @@
         speakState = 'playing';
         updateSpeakBtnUI();
       } catch (e) {
-        // 若因等待較久被 iOS 擋住自動播放，改顯示綠色就緒按鈕讓使用者點一下即播
         speakState = 'ready';
         updateSpeakBtnUI();
       }
@@ -721,12 +927,15 @@
         stopSpeaking();
         return;
       }
-      if (speakState === 'ready' && cachedAudioUrl) {
-        await playWavUrl(cachedAudioUrl);
+      const voiceName = localStorage.getItem('wx_voice') || 'Aoede';
+      const cacheKey = `${voiceName}::${currentBroadcastText}`;
+
+      if (speakState === 'ready' && audioCacheMap.has(cacheKey)) {
+        await playWavUrl(audioCacheMap.get(cacheKey));
         return;
       }
       if (!currentBroadcastText) {
-        showError('目前沒有可播報的天氣內容，請先按立即更新');
+        showError('目前沒有可播報的內容，請先按立即更新');
         return;
       }
       const apiKey = localStorage.getItem('wx_api_key');
@@ -736,16 +945,12 @@
       }
 
       showError('');
-      const voiceName = localStorage.getItem('wx_voice') || 'Aoede';
-      const cacheKey = `${voiceName}::${currentBroadcastText}`;
-
-      // 已經生成過就直接秒播
-      if (cachedAudioKey === cacheKey && cachedAudioUrl) {
-        await playWavUrl(cachedAudioUrl);
+      if (audioCacheMap.has(cacheKey)) {
+        await playWavUrl(audioCacheMap.get(cacheKey));
         return;
       }
 
-      // 在點擊當下用極短無聲 WAV 解鎖 iOS <audio> 播放權限
+      // 解鎖 iOS <audio>
       try {
         const silentBlob = pcm16ToWavBlob(new Uint8Array(480), 24000);
         const silentUrl = URL.createObjectURL(silentBlob);
@@ -768,15 +973,19 @@
       }, 1000);
 
       try {
-        const audioUrl = await fetchGeminiTtsUrl(currentBroadcastText, voiceName);
+        const cat = getCurrentCategory();
+        const audioUrl = await fetchGeminiTtsUrl(currentBroadcastText, voiceName, cat.role);
         stopLoadingTimer();
         if (speakState !== 'loading') {
           URL.revokeObjectURL(audioUrl);
           return;
         }
-        clearAudioCache();
-        cachedAudioKey = cacheKey;
-        cachedAudioUrl = audioUrl;
+        if (audioCacheMap.size >= 6) {
+          const oldestKey = audioCacheMap.keys().next().value;
+          URL.revokeObjectURL(audioCacheMap.get(oldestKey));
+          audioCacheMap.delete(oldestKey);
+        }
+        audioCacheMap.set(cacheKey, audioUrl);
         await playWavUrl(audioUrl);
       } catch (err) {
         stopLoadingTimer();
@@ -797,26 +1006,37 @@
       throw new Error('JSON 格式解析失敗');
     }
 
-    async function fetchAndSummarizeWithSearch(keyword, hours) {
+    function buildQueryKeyword(cat, scope) {
+      let kw = cat.keyword;
+      if (cat.id === 'weather') {
+        const region = (localStorage.getItem('wx_region') || '').trim();
+        if (region) kw = `${region} ${kw}`;
+        if (scope.id === 'week') kw += ' 一週預報';
+      }
+      return kw;
+    }
+
+    async function fetchAndSummarizeWithSearch(cat, scope) {
       const apiKey = localStorage.getItem('wx_api_key');
       const model = localStorage.getItem('wx_model') || 'gemini-2.5-flash';
       const nowStr = new Date().toLocaleString('zh-TW', { hour12: false });
+      const keyword = buildQueryKeyword(cat, scope);
 
       const prompt = `現在時間是 ${nowStr}（台灣時間）。
-請使用 Google 搜尋查詢過去 ${hours} 小時內，台灣各家主流媒體（如中央社、聯合報、自由時報、ETtoday、TVBS、中時等）與中央氣象署關於「${keyword}」的最新天氣新聞報導。
+你是一位專業的${cat.role}。請使用 Google 搜尋查詢關於「${keyword}」在「${scope.desc}」的台灣主流媒體最新報導。
 
 請嚴格遵守以下規則：
-1. 時間優先：只採用過去 ${hours} 小時內的最新報導，距離現在時間越近越好。若氣溫、降雨或變天時間有更新，一律以最新一篇為主。
+1. 時間優先：優先採用距離現在時間越近越好的最新報導；若數據或資訊有更新，一律以最新一篇為主。
 2. 跨媒體去重：將各家重複資訊整併，不要流水帳。
 3. 內容必須是乾淨純文字，絕對不要出現星號或井字號等 Markdown 符號。
 4. 請只回傳一個合法的 JSON 物件，不要加任何前言或結語，格式如下：
 {
-  "icon": "依今日主要天氣只選一個 emoji，例如 ☀️、⛅、☁️、🌧️、⛈️、🌬️",
-  "headline": "一句話總結今日最新天氣狀況",
-  "highlights": ["重點1（氣溫與早晚溫差）", "重點2（降雨區域與機率）", "重點3（風勢、空氣或特別提醒）"],
-  "forecast": "未來幾日變天或冷暖變化預警（2至3句）",
-  "differences": "中央氣象署與各氣象專家（如吳德榮、賈新興等）或各家媒體的重點補充與差異",
-  "broadcast": "把上述重點濃縮改寫成一篇 120 到 150 字、活潑生動口語化的台灣氣象主播播報稿。親切打招呼、提醒穿衣帶傘與未來變天，流暢連貫，不要條列、不要括號與 emoji，方便快速語音播報。"
+  "icon": "依本次內容只選一個最貼切的 emoji",
+  "headline": "一句話總結本次最核心的重點",
+  "highlights": ["重點1", "重點2", "重點3", "重點4"],
+  "forecast": "${cat.labels.forecast}（2至3句）",
+  "differences": "${cat.labels.differences}（1至2句）",
+  "broadcast": "把上述重點濃縮改寫成一篇 120 到 150 字、活潑生動口語化的${cat.role}播報稿。親切打招呼，流暢連貫，不要條列、不要括號與 emoji，方便快速語音播報。"
 }`;
 
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
@@ -845,8 +1065,8 @@
         summary = extractJsonObject(rawText);
       } catch (e) {
         summary = {
-          icon: '⛅',
-          headline: '最新天氣新聞重點摘要',
+          icon: cat.defaultIcon,
+          headline: `${cat.label}最新重點摘要`,
           highlights: rawText.split('\n').filter((line) => line.trim()).slice(0, 5),
           forecast: '請參考上方重點整理。',
           differences: '已整合最新搜尋結果。',
@@ -868,7 +1088,7 @@
             title: ch.web.title || host,
             source: host,
             link: ch.web.uri,
-            relTime: `近 ${hours} 小時`
+            relTime: scope.label
           });
         }
       }
@@ -895,10 +1115,11 @@
       return { title: rawTitle.trim(), source: fallbackSource || '新聞媒體' };
     }
 
-    async function fetchGoogleNewsFallback(keyword, hours) {
+    async function fetchGoogleNewsFallback(cat, scope) {
+      const keyword = buildQueryKeyword(cat, scope);
       const rssUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(keyword + ' when:1d')}&hl=zh-TW&gl=TW&ceid=TW:zh-Hant`;
       const now = Date.now();
-      const maxMs = hours * 3600 * 1000;
+      const maxMs = scope.hours * 3600 * 1000;
 
       const proxies = [
         `https://corsproxy.io/?${encodeURIComponent(rssUrl)}`,
@@ -945,20 +1166,20 @@
         }));
     }
 
-    async function summarizeRssWithGemini(newsList, hours) {
+    async function summarizeRssWithGemini(newsList, cat, scope) {
       const apiKey = localStorage.getItem('wx_api_key');
       const model = localStorage.getItem('wx_model') || 'gemini-2.5-flash';
       const nowStr = new Date().toLocaleString('zh-TW', { hour12: false });
       const newsText = newsList.map((n, i) => `${i + 1}. [${n.relTime}][${n.source}] ${n.title}`).join('\n');
 
-      const prompt = `現在時間是 ${nowStr}。請根據以下過去 ${hours} 小時內各家最新天氣新聞（由近到遠排序），整理今日天氣摘要。請使用乾淨純文字不要有 Markdown 符號，並回傳 JSON：
+      const prompt = `現在時間是 ${nowStr}。請根據以下「${cat.label}」最新新聞（由近到遠排序），整理重點摘要。請使用乾淨純文字不要有 Markdown 符號，並回傳 JSON：
 {
-  "icon": "依天氣選一個 emoji（☀️、⛅、☁️、🌧️、⛈️、🌬️）",
-  "headline": "一句話總結今日最新天氣",
+  "icon": "選一個貼切 emoji",
+  "headline": "一句話總結核心重點",
   "highlights": ["重點1", "重點2", "重點3"],
-  "forecast": "未來幾日變化預警",
-  "differences": "各家報導與專家補充",
-  "broadcast": "把上述重點濃縮成一篇 120 到 150 字、活潑生動口語化的台灣氣象主播播報稿，不要條列、不要括號與 emoji。"
+  "forecast": "${cat.labels.forecast}",
+  "differences": "${cat.labels.differences}",
+  "broadcast": "把上述重點濃縮成一篇 120 到 150 字、活潑生動口語化的${cat.role}播報稿，不要條列、不要括號與 emoji。"
 }
 新聞清單：
 ${newsText}`;
@@ -995,15 +1216,16 @@ ${newsText}`;
 
     function renderResult(payload) {
       stopSpeaking();
-      const { summary, news, updatedAt, hours, mode } = payload;
+      const cat = getCurrentCategory();
+      const { summary, news, updatedAt, scopeLabel, mode } = payload;
       currentBroadcastText = (summary.broadcast && summary.broadcast.trim())
         ? summary.broadcast.trim()
         : buildFallbackBroadcast(summary);
 
-      document.getElementById('statusText').textContent = `更新：${updatedAt}（近 ${hours} 小時）`;
+      document.getElementById('statusText').textContent = `更新：${updatedAt}（${scopeLabel || '最新'}）`;
       document.getElementById('countText').textContent = news.length > 0 ? `${mode || '摘要'}・${news.length} 則來源` : (mode || '即時摘要');
 
-      const icon = summary.icon || '⛅';
+      const icon = summary.icon || cat.defaultIcon;
       const highlightsHtml = (summary.highlights || [])
         .map((item) => `<li>${escapeHtml(item)}</li>`)
         .join('');
@@ -1017,11 +1239,11 @@ ${newsText}`;
             </div>
             <div class="news-title">${escapeHtml(n.title)}</div>
           </a>`).join('')
-        : '<div class="plain-text" style="color:var(--muted);font-size:13px;">本次由 AI 即時聯網彙整最新氣象資訊。</div>';
+        : '<div class="plain-text" style="color:var(--muted);font-size:13px;">本次由 AI 即時聯網彙整最新資訊。</div>';
 
       document.getElementById('contentArea').innerHTML = `
         <div class="card headline-card">
-          <div class="section-label">今日天氣一句話</div>
+          <div class="section-label">${escapeHtml(cat.labels.headline)}</div>
           <div class="headline-row">
             <div class="wx-emoji">${escapeHtml(icon)}</div>
             <div class="headline-text">${escapeHtml(summary.headline)}</div>
@@ -1030,17 +1252,17 @@ ${newsText}`;
         </div>
 
         <div class="card">
-          <div class="section-label">最新重點整理</div>
+          <div class="section-label">${escapeHtml(cat.labels.highlights)}</div>
           <ul class="bullet-list">${highlightsHtml}</ul>
         </div>
 
         <div class="card">
-          <div class="section-label">未來變化預警</div>
+          <div class="section-label">${escapeHtml(cat.labels.forecast)}</div>
           <div class="plain-text">${escapeHtml(summary.forecast)}</div>
         </div>
 
         <div class="card">
-          <div class="section-label">各家報導與專家補充</div>
+          <div class="section-label">${escapeHtml(cat.labels.differences)}</div>
           <div class="plain-text">${escapeHtml(summary.differences)}</div>
         </div>
 
@@ -1059,26 +1281,25 @@ ${newsText}`;
       }
 
       stopSpeaking();
-      clearAudioCache();
-
+      const cat = getCurrentCategory();
+      const scope = getCurrentScope();
       const btn = document.getElementById('refreshBtn');
       const status = document.getElementById('statusText');
-      const keyword = localStorage.getItem('wx_keyword') || '台灣 天氣 氣象';
 
       showError('');
       btn.disabled = true;
       btn.textContent = '彙整中...';
-      status.textContent = 'AI 正在即時搜尋最新各家天氣新聞...';
+      status.textContent = `AI 正在即時搜尋「${cat.label}」最新報導...`;
 
       try {
         let result;
         try {
-          result = await fetchAndSummarizeWithSearch(keyword, selectedHours);
+          result = await fetchAndSummarizeWithSearch(cat, scope);
         } catch (primaryErr) {
           status.textContent = '切換備援路線抓取新聞中...';
-          const rssNews = await fetchGoogleNewsFallback(keyword, selectedHours);
+          const rssNews = await fetchGoogleNewsFallback(cat, scope);
           if (rssNews.length === 0) throw primaryErr;
-          const summary = await summarizeRssWithGemini(rssNews, selectedHours);
+          const summary = await summarizeRssWithGemini(rssNews, cat, scope);
           result = { summary, news: rssNews, mode: 'RSS 備援' };
         }
 
@@ -1086,12 +1307,14 @@ ${newsText}`;
           summary: result.summary,
           news: result.news,
           mode: result.mode,
-          hours: selectedHours,
+          scopeLabel: scope.label,
           updatedAt: new Date().toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false })
         };
 
-        localStorage.setItem('wx_last_cache', JSON.stringify(payload));
-        renderResult(payload);
+        localStorage.setItem(`wx_cache_${cat.id}`, JSON.stringify(payload));
+        if (currentTabId === cat.id) {
+          renderResult(payload);
+        }
       } catch (err) {
         showError('更新失敗：' + (err.message || '請檢查網路連線與 Gemini API Key 是否正確'));
         status.textContent = '更新失敗';
@@ -1101,13 +1324,10 @@ ${newsText}`;
       }
     }
 
-    setHours(selectedHours);
-    const savedCache = localStorage.getItem('wx_last_cache');
-    if (savedCache) {
-      try {
-        renderResult(JSON.parse(savedCache));
-      } catch (e) {}
-    }
+    // 啟動初始化
+    renderTabs();
+    renderScopes();
+    loadCurrentTabCache();
   </script>
 </body>
 </html>
