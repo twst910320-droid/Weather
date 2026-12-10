@@ -416,7 +416,7 @@
   <div class="header">
     <div class="title-wrap">
       <h1>今日 AI 新聞摘要</h1>
-      <span class="ver">v2.0</span>
+      <span class="ver">v2.1</span>
     </div>
     <button class="icon-btn" id="openSettings" aria-label="設定">⚙️</button>
   </div>
@@ -448,8 +448,20 @@
         <input type="password" id="apiKeyInput" placeholder="貼上 AIzaSy... 開頭的金鑰" />
       </div>
       <div class="field">
-        <label>天氣預設地區（選填，例如：台中、台北，留空為全台）</label>
+        <label>天氣預設地區（選填，留空為全台）</label>
         <input type="text" id="regionInput" placeholder="全台（留空即可）" />
+      </div>
+      <div class="field">
+        <label>地方新聞縣市（用於「📍 地方」標籤）</label>
+        <input type="text" id="localCityInput" placeholder="台中" />
+      </div>
+      <div class="field">
+        <label>語音播報長度</label>
+        <select id="lengthSelect">
+          <option value="auto">智慧長度（天氣 30 秒 / 新聞 1 分鐘）</option>
+          <option value="full">完整版（約 1 分鐘・250～320 字）</option>
+          <option value="short">精簡版（約 30 秒・120～150 字）</option>
+        </select>
       </div>
       <div class="field">
         <label>AI 摘要模型</label>
@@ -495,6 +507,9 @@
         role: '台灣氣象新聞主播',
         defaultIcon: '⛅',
         keyword: '台灣 天氣 氣象',
+        minItems: 3,
+        maxItems: 4,
+        coverageHint: '請涵蓋氣溫與早晚溫差、降雨區域與機率、風勢或能見度特別提醒。',
         scopes: [
           { id: '12h', label: '近 12h', hours: 12, desc: '過去 12 小時內今日最新天氣' },
           { id: '18h', label: '近 18h', hours: 18, desc: '過去 18 小時內今日與明日天氣' },
@@ -510,9 +525,12 @@
       {
         id: 'general',
         label: '📰 綜合即時',
-        role: '台灣即時新聞主播',
+        role: '台灣整點即時新聞主播',
         defaultIcon: '📰',
-        keyword: '台灣 即時新聞 焦點 頭條',
+        keyword: '台灣 即時新聞 社會 民生 政治 焦點 頭條',
+        minItems: 5,
+        maxItems: 7,
+        coverageHint: '請同時涵蓋國內政治政策、社會民生突發、交通生活與重要國際大事，至少整理 5 到 7 則不同的重點事件，每則都要有具體人事時地物，不要只挑兩三條敷衍帶過。',
         scopes: [
           { id: '12h', label: '近 12h', hours: 12, desc: '過去 12 小時內最新重大綜合新聞' },
           { id: '18h', label: '近 18h', hours: 18, desc: '過去 18 小時內重要綜合新聞' },
@@ -520,9 +538,51 @@
         ],
         labels: {
           headline: '今日頭條一句話',
-          highlights: '最新焦點整理',
+          highlights: '最新焦點總整理',
           forecast: '後續關注重點',
           differences: '各方回應與補充'
+        }
+      },
+      {
+        id: 'world',
+        label: '🌍 國際',
+        role: '國際新聞主播',
+        defaultIcon: '🌍',
+        keyword: '國際新聞 全球 美國 歐洲 亞太 地緣政治 焦點',
+        minItems: 5,
+        maxItems: 7,
+        coverageHint: '請涵蓋美歐政經、亞太局勢、全球重大突發事件與國際經濟動態，至少整理 5 到 7 則不同事件。',
+        scopes: [
+          { id: '12h', label: '近 12h', hours: 12, desc: '過去 12 小時內全球最新重大國際新聞' },
+          { id: '18h', label: '近 18h', hours: 18, desc: '過去 18 小時內重要國際焦點' },
+          { id: '24h', label: '近 24h', hours: 24, desc: '過去 24 小時內全球頭條總整理' }
+        ],
+        labels: {
+          headline: '全球頭條一句話',
+          highlights: '國際焦點整理',
+          forecast: '局勢後續觀察',
+          differences: '外媒與專家分析'
+        }
+      },
+      {
+        id: 'local',
+        label: '📍 地方',
+        role: '在地地方新聞主播',
+        defaultIcon: '📍',
+        keyword: '地方新聞 交通 建設 民生 活動',
+        minItems: 5,
+        maxItems: 6,
+        coverageHint: '請聚焦該縣市與周邊區域的在地新聞，涵蓋交通路況、市政建設、民生食安、藝文活動或社會突發事件，整理 5 到 6 則不同事件。',
+        scopes: [
+          { id: '12h', label: '近 12h', hours: 12, desc: '過去 12 小時內在地最新新聞' },
+          { id: '18h', label: '近 18h', hours: 18, desc: '過去 18 小時內地方焦點報導' },
+          { id: '24h', label: '近 24h', hours: 24, desc: '過去 24 小時內在地頭條整理' }
+        ],
+        labels: {
+          headline: '在地焦點一句話',
+          highlights: '地方新聞整理',
+          forecast: '近期活動與交通提醒',
+          differences: '市府與民眾回應'
         }
       },
       {
@@ -530,7 +590,10 @@
         label: '📈 財經',
         role: '台灣財經股市主播',
         defaultIcon: '📈',
-        keyword: '台灣 財經 台股 美股 經濟新聞',
+        keyword: '台灣 財經 台股 美股 匯率 經濟新聞',
+        minItems: 5,
+        maxItems: 6,
+        coverageHint: '請涵蓋台股與美股走勢、重點權值股、央行利率或匯率動態、重要產業財報與經濟數據。',
         scopes: [
           { id: '12h', label: '近 12h', hours: 12, desc: '過去 12 小時內最新台股、美股與財經快訊' },
           { id: '18h', label: '近 18h', hours: 18, desc: '過去 18 小時內重要財經與產業新聞' },
@@ -548,7 +611,10 @@
         label: '⚾ 運動',
         role: '熱血體育新聞主播',
         defaultIcon: '⚾',
-        keyword: '台灣 體育 棒球 NBA MLB 運動新聞',
+        keyword: '台灣 體育 棒球 中職 NBA MLB 羽球 運動新聞',
+        minItems: 5,
+        maxItems: 6,
+        coverageHint: '請涵蓋棒球（中職、MLB、國際賽）、籃球（NBA、台籃）、羽球網球或其他熱門賽事最新比數與台灣選手表現。',
         scopes: [
           { id: '12h', label: '近 12h', hours: 12, desc: '過去 12 小時內最新賽事戰報與體育快訊' },
           { id: '18h', label: '近 18h', hours: 18, desc: '過去 18 小時內重要運動新聞與選手動態' },
@@ -562,11 +628,35 @@
         }
       },
       {
+        id: 'travel',
+        label: '🏕️ 旅遊',
+        role: '旅遊生活情報主播',
+        defaultIcon: '🏕️',
+        keyword: '台灣 旅遊 景點 露營 機票 飯店 美食 新聞',
+        minItems: 5,
+        maxItems: 6,
+        coverageHint: '請涵蓋國內外旅遊新訊、熱門景點與戶外露營情報、航空機票優惠、新開幕旅宿或特色美食活動。',
+        scopes: [
+          { id: '12h', label: '近 12h', hours: 12, desc: '過去 12 小時內最新旅遊與生活快訊' },
+          { id: '24h', label: '近 24h', hours: 24, desc: '過去 24 小時內旅遊景點與優惠情報' },
+          { id: '72h', label: '近 3 天', hours: 72, desc: '近期熱門旅遊趨勢、活動與機票旅宿資訊' }
+        ],
+        labels: {
+          headline: '旅遊情報一句話',
+          highlights: '最新景點與優惠',
+          forecast: '近期活動與出遊提醒',
+          differences: '網友實訪與攻略補充'
+        }
+      },
+      {
         id: 'entertainment',
         label: '🎬 娛樂',
         role: '活潑娛樂影劇主播',
         defaultIcon: '🎬',
-        keyword: '台灣 娛樂 影劇 明星 韓劇 電影新聞',
+        keyword: '台灣 娛樂 影劇 明星 韓劇 電影 演唱會 新聞',
+        minItems: 5,
+        maxItems: 6,
+        coverageHint: '請涵蓋台灣與日韓歐美影劇焦點、演唱會搶票資訊、熱門電影或戲劇動態與藝人話題。',
         scopes: [
           { id: '12h', label: '近 12h', hours: 12, desc: '過去 12 小時內最新娛樂頭條與影劇快訊' },
           { id: '18h', label: '近 18h', hours: 18, desc: '過去 18 小時內熱門影劇與藝人動態' },
@@ -585,6 +675,9 @@
         role: '科技新知主播',
         defaultIcon: '💻',
         keyword: 'AI 科技 3C 手機 半導體 新聞',
+        minItems: 5,
+        maxItems: 6,
+        coverageHint: '請涵蓋 AI 模型與應用新訊、半導體與科技巨頭動態、最新 3C 手機硬體發表與資安提醒。',
         scopes: [
           { id: '12h', label: '近 12h', hours: 12, desc: '過去 12 小時內最新科技與 AI 快訊' },
           { id: '18h', label: '近 18h', hours: 18, desc: '過去 18 小時內重要 3C 與科技動態' },
@@ -622,8 +715,19 @@
       }
     });
 
+    function getLocalCity() {
+      return (localStorage.getItem('wx_local_city') || '台中').trim() || '台中';
+    }
+
     function getCurrentCategory() {
       return CATEGORIES.find((c) => c.id === currentTabId) || CATEGORIES[0];
+    }
+
+    function getCategoryDisplayLabel(cat) {
+      if (cat.id === 'local') {
+        return `📍 ${getLocalCity()}`;
+      }
+      return cat.label;
     }
 
     function getCurrentScope() {
@@ -632,10 +736,20 @@
       return cat.scopes.find((s) => s.id === savedId) || cat.scopes[0];
     }
 
+    function getBroadcastWordRange(cat) {
+      const mode = localStorage.getItem('wx_length') || 'auto';
+      if (mode === 'short') return '120 到 150 字（約 30 秒）';
+      if (mode === 'full') return '250 到 320 字（約 1 分鐘）';
+      // auto：天氣精簡，其他新聞完整
+      return cat.id === 'weather'
+        ? '120 到 150 字（約 30 秒）'
+        : '250 到 320 字（約 1 分鐘）';
+    }
+
     function renderTabs() {
       const bar = document.getElementById('tabsBar');
       bar.innerHTML = CATEGORIES.map(
-        (c) => `<button class="tab-pill ${c.id === currentTabId ? 'active' : ''}" onclick="selectTab('${c.id}')">${c.label}</button>`
+        (c) => `<button class="tab-pill ${c.id === currentTabId ? 'active' : ''}" onclick="selectTab('${c.id}')">${escapeHtml(getCategoryDisplayLabel(c))}</button>`
       ).join('');
     }
 
@@ -681,10 +795,11 @@
       document.getElementById('statusText').textContent = '尚未更新';
       document.getElementById('countText').textContent = '';
       const hasKey = !!localStorage.getItem('wx_api_key');
+      const dispLabel = getCategoryDisplayLabel(cat);
       document.getElementById('contentArea').innerHTML = `
         <div class="card empty-box">
           ${hasKey
-            ? `目前尚未抓取「${cat.label}」摘要，<br />點上方「立即更新」即可產出最新內容。`
+            ? `目前尚未抓取「${escapeHtml(dispLabel)}」摘要，<br />點上方「立即更新」即可產出最新內容。`
             : `請先點右上角 ⚙️ 填入 Gemini API Key，<br />接著按「立即更新」即可產出最新摘要。`}
         </div>
       `;
@@ -693,6 +808,8 @@
     function openSettings() {
       document.getElementById('apiKeyInput').value = localStorage.getItem('wx_api_key') || '';
       document.getElementById('regionInput').value = localStorage.getItem('wx_region') || '';
+      document.getElementById('localCityInput').value = getLocalCity();
+      document.getElementById('lengthSelect').value = localStorage.getItem('wx_length') || 'auto';
       document.getElementById('modelSelect').value = localStorage.getItem('wx_model') || 'gemini-2.5-flash';
       document.getElementById('voiceSelect').value = localStorage.getItem('wx_voice') || 'Aoede';
       document.getElementById('rateSelect').value = localStorage.getItem('wx_rate') || '1.0';
@@ -713,6 +830,8 @@
     function saveSettings() {
       const key = document.getElementById('apiKeyInput').value.trim();
       const region = document.getElementById('regionInput').value.trim();
+      const localCity = document.getElementById('localCityInput').value.trim() || '台中';
+      const lengthMode = document.getElementById('lengthSelect').value;
       const model = document.getElementById('modelSelect').value;
       const voice = document.getElementById('voiceSelect').value;
       const rate = document.getElementById('rateSelect').value;
@@ -720,6 +839,8 @@
 
       localStorage.setItem('wx_api_key', key);
       localStorage.setItem('wx_region', region);
+      localStorage.setItem('wx_local_city', localCity);
+      localStorage.setItem('wx_length', lengthMode);
       localStorage.setItem('wx_model', model);
       localStorage.setItem('wx_voice', voice);
       localStorage.setItem('wx_rate', rate);
@@ -728,6 +849,7 @@
         clearAllAudioCache();
       }
       closeSettings();
+      renderTabs();
       loadCurrentTabCache();
     }
 
@@ -974,7 +1096,8 @@
 
       try {
         const cat = getCurrentCategory();
-        const audioUrl = await fetchGeminiTtsUrl(currentBroadcastText, voiceName, cat.role);
+        const role = cat.id === 'local' ? `${getLocalCity()}在地新聞主播` : cat.role;
+        const audioUrl = await fetchGeminiTtsUrl(currentBroadcastText, voiceName, role);
         stopLoadingTimer();
         if (speakState !== 'loading') {
           URL.revokeObjectURL(audioUrl);
@@ -1012,6 +1135,8 @@
         const region = (localStorage.getItem('wx_region') || '').trim();
         if (region) kw = `${region} ${kw}`;
         if (scope.id === 'week') kw += ' 一週預報';
+      } else if (cat.id === 'local') {
+        kw = `${getLocalCity()} ${kw}`;
       }
       return kw;
     }
@@ -1021,22 +1146,26 @@
       const model = localStorage.getItem('wx_model') || 'gemini-2.5-flash';
       const nowStr = new Date().toLocaleString('zh-TW', { hour12: false });
       const keyword = buildQueryKeyword(cat, scope);
+      const role = cat.id === 'local' ? `${getLocalCity()}在地新聞主播` : cat.role;
+      const wordRange = getBroadcastWordRange(cat);
+      const itemRange = `${cat.minItems} 到 ${cat.maxItems}`;
 
       const prompt = `現在時間是 ${nowStr}（台灣時間）。
-你是一位專業的${cat.role}。請使用 Google 搜尋查詢關於「${keyword}」在「${scope.desc}」的台灣主流媒體最新報導。
+你是一位專業的${role}。請使用 Google 搜尋查詢關於「${keyword}」在「${scope.desc}」的台灣主流媒體最新報導。
+${cat.coverageHint}
 
 請嚴格遵守以下規則：
 1. 時間優先：優先採用距離現在時間越近越好的最新報導；若數據或資訊有更新，一律以最新一篇為主。
-2. 跨媒體去重：將各家重複資訊整併，不要流水帳。
+2. 跨媒體去重且份量充足：合併各家重複報導，但請務必整理出 ${itemRange} 條不同重點，不要過於簡略。
 3. 內容必須是乾淨純文字，絕對不要出現星號或井字號等 Markdown 符號。
 4. 請只回傳一個合法的 JSON 物件，不要加任何前言或結語，格式如下：
 {
   "icon": "依本次內容只選一個最貼切的 emoji",
   "headline": "一句話總結本次最核心的重點",
-  "highlights": ["重點1", "重點2", "重點3", "重點4"],
+  "highlights": ["重點1", "重點2", "...請產出 ${itemRange} 條具體重點"],
   "forecast": "${cat.labels.forecast}（2至3句）",
   "differences": "${cat.labels.differences}（1至2句）",
-  "broadcast": "把上述重點濃縮改寫成一篇 120 到 150 字、活潑生動口語化的${cat.role}播報稿。親切打招呼，流暢連貫，不要條列、不要括號與 emoji，方便快速語音播報。"
+  "broadcast": "把上述所有重點串聯改寫成一篇 ${wordRange}、活潑生動又自然口語的${role}整點播報稿。開頭親切打招呼，像新聞台或電台主播自然轉場播報每一條重點，流暢連貫，不要條列、不要括號與 emoji，方便直接語音朗讀。"
 }`;
 
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
@@ -1066,11 +1195,11 @@
       } catch (e) {
         summary = {
           icon: cat.defaultIcon,
-          headline: `${cat.label}最新重點摘要`,
-          highlights: rawText.split('\n').filter((line) => line.trim()).slice(0, 5),
+          headline: `${getCategoryDisplayLabel(cat)}最新重點摘要`,
+          highlights: rawText.split('\n').filter((line) => line.trim()).slice(0, 6),
           forecast: '請參考上方重點整理。',
           differences: '已整合最新搜尋結果。',
-          broadcast: rawText.replace(/[#*`]/g, '').slice(0, 150)
+          broadcast: rawText.replace(/[#*`]/g, '').slice(0, 300)
         };
       }
 
@@ -1117,7 +1246,8 @@
 
     async function fetchGoogleNewsFallback(cat, scope) {
       const keyword = buildQueryKeyword(cat, scope);
-      const rssUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(keyword + ' when:1d')}&hl=zh-TW&gl=TW&ceid=TW:zh-Hant`;
+      const whenParam = scope.hours > 24 ? 'when:3d' : 'when:1d';
+      const rssUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(keyword + ' ' + whenParam)}&hl=zh-TW&gl=TW&ceid=TW:zh-Hant`;
       const now = Date.now();
       const maxMs = scope.hours * 3600 * 1000;
 
@@ -1157,7 +1287,7 @@
       return items
         .filter((it) => !isNaN(it.pubDate.getTime()) && (now - it.pubDate.getTime()) <= maxMs && (now - it.pubDate.getTime()) >= -600000)
         .sort((a, b) => b.pubDate.getTime() - a.pubDate.getTime())
-        .slice(0, 18)
+        .slice(0, 22)
         .map((it) => ({
           title: it.title,
           source: it.source,
@@ -1171,15 +1301,18 @@
       const model = localStorage.getItem('wx_model') || 'gemini-2.5-flash';
       const nowStr = new Date().toLocaleString('zh-TW', { hour12: false });
       const newsText = newsList.map((n, i) => `${i + 1}. [${n.relTime}][${n.source}] ${n.title}`).join('\n');
+      const role = cat.id === 'local' ? `${getLocalCity()}在地新聞主播` : cat.role;
+      const wordRange = getBroadcastWordRange(cat);
+      const itemRange = `${cat.minItems} 到 ${cat.maxItems}`;
 
-      const prompt = `現在時間是 ${nowStr}。請根據以下「${cat.label}」最新新聞（由近到遠排序），整理重點摘要。請使用乾淨純文字不要有 Markdown 符號，並回傳 JSON：
+      const prompt = `現在時間是 ${nowStr}。請根據以下「${getCategoryDisplayLabel(cat)}」最新新聞（由近到遠排序），整理 ${itemRange} 條不同重點摘要。請使用乾淨純文字不要有 Markdown 符號，並回傳 JSON：
 {
   "icon": "選一個貼切 emoji",
   "headline": "一句話總結核心重點",
-  "highlights": ["重點1", "重點2", "重點3"],
+  "highlights": ["重點1", "重點2", "...請產出 ${itemRange} 條具體重點"],
   "forecast": "${cat.labels.forecast}",
   "differences": "${cat.labels.differences}",
-  "broadcast": "把上述重點濃縮成一篇 120 到 150 字、活潑生動口語化的${cat.role}播報稿，不要條列、不要括號與 emoji。"
+  "broadcast": "把上述重點串聯改寫成一篇 ${wordRange}、活潑生動口語化的${role}播報稿，不要條列、不要括號與 emoji。"
 }
 新聞清單：
 ${newsText}`;
@@ -1211,7 +1344,7 @@ ${newsText}`;
         ...(summary.highlights || []),
         summary.forecast || ''
       ].filter(Boolean);
-      return parts.join('。').slice(0, 160);
+      return parts.join('。').slice(0, 300);
     }
 
     function renderResult(payload) {
@@ -1241,9 +1374,11 @@ ${newsText}`;
           </a>`).join('')
         : '<div class="plain-text" style="color:var(--muted);font-size:13px;">本次由 AI 即時聯網彙整最新資訊。</div>';
 
+      const headlineLabel = cat.id === 'local' ? `${getLocalCity()}焦點一句話` : cat.labels.headline;
+
       document.getElementById('contentArea').innerHTML = `
         <div class="card headline-card">
-          <div class="section-label">${escapeHtml(cat.labels.headline)}</div>
+          <div class="section-label">${escapeHtml(headlineLabel)}</div>
           <div class="headline-row">
             <div class="wx-emoji">${escapeHtml(icon)}</div>
             <div class="headline-text">${escapeHtml(summary.headline)}</div>
@@ -1289,7 +1424,7 @@ ${newsText}`;
       showError('');
       btn.disabled = true;
       btn.textContent = '彙整中...';
-      status.textContent = `AI 正在即時搜尋「${cat.label}」最新報導...`;
+      status.textContent = `AI 正在即時搜尋「${getCategoryDisplayLabel(cat)}」最新報導...`;
 
       try {
         let result;
